@@ -356,8 +356,9 @@ input[readonly] { background: var(--gray-bg); color: var(--muted); }
   width: auto; flex-shrink: 0; background: var(--white); border: 1px solid var(--gray-line);
   border-radius: 6px; padding: 0 10px; cursor: pointer; color: var(--muted); font-size: 11px;
 }
-.autocomplete-item.nuevo { color: var(--navy); font-weight: 600; }
-.autocomplete-item .etiqueta { font-size: 11px; color: var(--muted); }
+.autocomplete-item.nuevo { color: var(--navy); font-weight: 600; white-space: normal; }
+#mail-sugerencias .autocomplete-item .nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#mail-sugerencias .autocomplete-item .etiqueta { flex-shrink: 0; white-space: nowrap; }
 
 /* ── sugerencias ítems ── */
 .sug-list {

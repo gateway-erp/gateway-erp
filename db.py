@@ -165,6 +165,28 @@ def obtener_emails_cliente(codigo):
             return parse_emails_json(c.get("emails_json", ""))
     return []
 
+def set_emails_cliente(codigo, emails):
+    """Reemplaza la lista completa de emails guardados de un cliente."""
+    codigo = _norm_codigo_cliente(codigo)
+    ws = _ws("clientes", _H_CLI)
+    for i, r in enumerate(ws.get_all_records(), start=2):
+        if _norm_codigo_cliente(r.get("codigo")) == codigo:
+            ws.update_cell(i, _H_CLI.index("emails_json") + 1, json.dumps(emails, ensure_ascii=False))
+            _invalidar_cache_clientes()
+            return True
+    return False
+
+def agregar_email_cliente(codigo, email, etiqueta=""):
+    """Suma un email nuevo a los guardados de un cliente (sin duplicar). Retorna la lista actualizada."""
+    email = email.strip()
+    etiqueta = etiqueta.strip()
+    emails = obtener_emails_cliente(codigo)
+    if any(e.get("email", "").strip().lower() == email.lower() for e in emails):
+        return emails
+    emails.append({"email": email, "etiqueta": etiqueta})
+    set_emails_cliente(codigo, emails)
+    return emails
+
 def next_codigo_cliente():
     records = load_clientes()
     if not records:

@@ -228,7 +228,8 @@ async def editar_generar(numero: str, request: Request):
 
     db.actualizar_historial(numero, datos, nombre_archivo, drive_link=drive_link)
 
-    return FileResponse(output_path, media_type="application/pdf", filename=nombre_archivo)
+    return FileResponse(output_path, media_type="application/pdf", filename=nombre_archivo,
+                         headers={"X-Pres-Numero": str(numero), "X-Pres-Codigo": str(cliente["codigo"])})
 
 @app.get("/reutilizar/{numero}", response_class=HTMLResponse)
 async def reutilizar_form(numero: str, request: Request):
@@ -493,7 +494,8 @@ async def generar(request: Request):
 
     db.guardar_historial(datos, nombre_archivo, drive_link=drive_link)
 
-    return FileResponse(output_path, media_type="application/pdf", filename=nombre_archivo)
+    return FileResponse(output_path, media_type="application/pdf", filename=nombre_archivo,
+                         headers={"X-Pres-Numero": str(numero), "X-Pres-Codigo": str(cliente["codigo"])})
 
 
 # ── PIPELINE — cambio de estado ───────────────────────────────────────────────
@@ -799,6 +801,15 @@ async def editar_cliente(codigo: str, request: Request):
 @app.get("/api/clientes/{codigo}/emails")
 async def emails_cliente(codigo: str):
     return JSONResponse({"ok": True, "emails": db.obtener_emails_cliente(codigo)})
+
+@app.post("/api/clientes/{codigo}/agregar-email")
+async def agregar_email_cliente_api(codigo: str, request: Request):
+    data = await request.json()
+    email = data.get("email", "").strip()
+    if not email:
+        return JSONResponse({"ok": False, "error": "email requerido"})
+    emails = db.agregar_email_cliente(codigo, email, data.get("etiqueta", ""))
+    return JSONResponse({"ok": True, "emails": emails})
 
 @app.get("/agenda", response_class=HTMLResponse)
 async def agenda_page(request: Request):

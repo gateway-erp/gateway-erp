@@ -2,6 +2,25 @@
 
 ---
 
+## 🔴 Envío de presupuestos por mail — falta cargar la contraseña en Render
+
+Está todo implementado (ver "Resueltos" más abajo: emails por cliente + el paso de "¿Enviar por mail?" al terminar de generar el presupuesto + envío por SMTP con copia en "Enviados" por IMAP), pero el envío real todavía no funciona porque faltan las variables de entorno en Render — el usuario no tenía a mano la contraseña de la casilla en el momento.
+
+Datos ya confirmados (DonWeb/Ferozo):
+```
+MAIL_ADDRESS    = administracion@gateway.com.ar
+MAIL_SMTP_HOST  = xj000030.ferozo.com
+MAIL_SMTP_PORT  = 465   (SSL directo)
+MAIL_IMAP_HOST  = xj000030.ferozo.com
+MAIL_IMAP_PORT  = 993   (SSL)
+MAIL_PASSWORD   = (falta — la contraseña de esa casilla)
+```
+`MAIL_SENT_FOLDER` se puede dejar sin definir (default `INBOX.Sent`, el estándar en cPanel/Ferozo) salvo que al probar se vea que esa casilla usa otro nombre.
+
+**Cuando el usuario diga "GUIAME CON LA CONFIG DEL MAIL"**: guiarlo paso a paso para cargar estas variables en Render (Settings → Environment del servicio), y después probar un envío real generando un presupuesto para confirmar que llega el mail y que queda la copia en "Enviados" de esa casilla.
+
+---
+
 ## Módulo Presupuestos / Pipeline — pendientes técnicos
 
 - [ ] **Auto-extracción de PDFs con pymupdf**: al subir una OC, factura u OP, que el sistema lea el PDF y pre-complete los campos del popup automáticamente. Formatos ya analizados: Toyota OC (SAP), Toyota OP, Swetech OP, Master Bus (3 PDFs), Facturas Gateway AFIP.
@@ -85,6 +104,7 @@ El 2026-10-13 se detectó que un fix ya hecho y commiteado localmente nunca lleg
 - [x] **Fix: el filtro de cliente no afectaba a Rechazados**: esas tarjetas viven fuera del `.kanban` y no tenían `data-cliente` — quedaban siempre visibles sin importar el cliente elegido. Agregado el atributo y ampliado el filtro para incluirlas; el contador del acordeón "Rechazados (N)" también se actualiza. Aviso de novedades actualizado para mencionar la nueva vista. (2026-11-28)
 - [x] **Fix: el badge "vencidos" tampoco respetaba el filtro de cliente**: se calculaba una sola vez al cargar la página sobre todas las tarjetas, sin importar si después quedaban ocultas por el filtro. Ahora se recalcula solo con las tarjetas visibles. (2026-11-28)
 - [x] **Panel de clientes disponible en las 4 vistas (no solo en "Clientes como raíz")**: primer intento lo ocultó fuera de la vista 4 por error — el usuario aclaró que tiene que verse siempre, el único ajuste real era que en la vista 2 ("mitad y mitad" con la agenda) el panel arranque colapsado (a un chip) para no robarle ancho, en vez de aparecer apretado al costado. El filtro de cliente elegido ahora persiste al cambiar de vista (antes se reseteaba). De paso se corrigió que el panel quedaba colapsado para siempre después de visitar la vista 2 una vez — ahora se re-expande solo al entrar a cualquier otra vista (salvo que ya haya un cliente elegido). (2026-11-28)
+- [x] **Envío de presupuestos por mail — implementado, falta solo la contraseña (ver 🔴 arriba)**: pedido del operador para no tener que pasar a Outlook/webmail a mano. No es un módulo aparte: es un paso más de la propia creación del presupuesto. Cada cliente puede tener varios emails guardados (con etiqueta opcional, ej. "Compras"). Al apretar "Generar PDF" (o "Actualizar PDF" al editar), además de descargarse el PDF como siempre, aparece un modal "¿Enviar el presupuesto por mail?" con los destinatarios guardados de ese cliente precargados como chips — se puede escribir para filtrar esa lista (autocomplete tipo el buscador de clientes), abrir un desplegable "▾ todos" para ver todos sin filtrar, sacar algún chip, o escribir un mail nuevo (si no matchea ninguno guardado, ofrece "+ Agregar y guardarlo para este cliente", que lo suma a la ficha del cliente en la misma hoja de Sheets). El envío es por SMTP (`mailer.py`) y deja además una copia en la carpeta "Enviados" del buzón por IMAP APPEND, para que se vea igual que si lo hubiera mandado el operador a mano. Se puede "Omitir" sin mandar nada. Además se dejó un botón "✉ Mail" en el kanban (presupuestos Enviados) como atajo para reenviar más tarde sin tener que regenerar el PDF. Todo gateado por variables de entorno `MAIL_*` — mientras no estén cargadas, muestra un error claro en vez de fallar silenciosamente. (2026-11-30)
 - [x] Hosting: Render free plan — `gestion.gateway.com.ar` live
 - [x] Google Sheets como DB — Service Account configurado, todas las hojas activas
 - [x] Google Drive como almacenamiento persistente — PDFs subidos automáticamente por cliente
@@ -111,4 +131,4 @@ El 2026-10-13 se detectó que un fix ya hecho y commiteado localmente nunca lleg
 - [x] Imagen de agenda: encabezado reordenado — fecha arriba y más grande (resalta más), "📅🔧 AGENDA DEL DÍA" abajo en azul
 
 ---
-*Última actualización: 2026-11-28 (4ta vista "Clientes como raíz" disponible en las 4 vistas + fixes de filtro en rechazados/badge de vencidos/contadores de columna/colapso en vista 2; ajuste final de marca de agua a 0.18)*
+*Última actualización: 2026-11-30 (envío de presupuestos por mail — implementado, pendiente solo la contraseña en Render; 4ta vista "Clientes como raíz" disponible en las 4 vistas + fixes de filtro en rechazados/badge de vencidos/contadores de columna/colapso en vista 2; ajuste final de marca de agua a 0.18)*

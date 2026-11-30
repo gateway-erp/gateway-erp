@@ -337,6 +337,53 @@ async def buscar_clientes(q: str = ""):
     q = q.lower()
     return [c for c in clientes if q in str(c["nombre"]).lower() or q in str(c["codigo"])]
 
+@app.get("/api/mail/estado")
+async def mail_estado():
+    import mailer
+    return JSONResponse({"ok": True, "configurado": mailer.configurado()})
+
+@app.post("/api/presupuesto/{numero}/enviar-mail")
+async def enviar_mail_presupuesto(numero: str, request: Request):
+    import json as _json, mailer
+
+    data = await request.json()
+    destinatarios = [e.strip() for e in data.get("destinatarios", []) if e.strip()]
+    if not destinatarios:
+        return JSONResponse({"ok": False, "error": "Elegí al menos un destinatario"})
+
+    historial = db.load_historial()
+    row = next((r for r in historial if str(r["numero"]) == numero), None)
+    if not row:
+        return JSONResponse({"ok": False, "error": "Presupuesto no encontrado"})
+
+    try:
+        datos = _json.loads(row.get("datos_json", "") or "{}")
+    except Exception:
+        datos = {}
+
+    nombre_archivo = row.get("archivo") or f"{numero}.pdf"
+    output_path = os.path.join("presupuestos", "output", nombre_archivo)
+    try:
+        from presupuestos.generar_pdf import generar_presupuesto
+        generar_presupuesto(datos, output_path)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"No se pudo generar el PDF: {e}"})
+
+    asunto = data.get("asunto", "").strip() or f"Presupuesto {numero} — Gateway"
+    cuerpo = data.get("cuerpo", "").strip() or (
+        f"Estimados,\n\nAdjuntamos el presupuesto {numero}.\n\nSaludos,\nGateway"
+    )
+
+    try:
+        mailer.enviar_mail(destinatarios, asunto, cuerpo,
+                            adjunto_path=output_path, adjunto_nombre=nombre_archivo)
+    except RuntimeError as e:
+        return JSONResponse({"ok": False, "error": str(e)})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"Error al enviar: {e}"})
+
+    return JSONResponse({"ok": True})
+
 @app.get("/api/items-sugeridos")
 async def items_sugeridos(q: str = ""):
     items = db.load_items()
@@ -722,6 +769,8 @@ async def remito_generar(request: Request):
 @app.get("/clientes", response_class=HTMLResponse)
 async def lista_clientes(request: Request):
     clientes = sorted(db.load_clientes(), key=lambda c: str(c.get("nombre", "")).lower())
+    for c in clientes:
+        c["emails"] = db.parse_emails_json(c.get("emails_json", ""))
     return templates.TemplateResponse("clientes.html", {"request": request, "clientes": clientes})
 
 @app.post("/api/clientes/crear")
@@ -730,7 +779,8 @@ async def crear_cliente_api(request: Request):
     nombre = data.get("nombre", "").strip()
     if not nombre:
         return JSONResponse({"ok": False, "error": "nombre requerido"})
-    codigo = db.crear_cliente_nuevo(nombre, data.get("cuit",""), data.get("direccion",""), data.get("ciudad",""))
+    codigo = db.crear_cliente_nuevo(nombre, data.get("cuit",""), data.get("direccion",""), data.get("ciudad",""),
+                                     data.get("emails", []))
     return JSONResponse({"ok": True, "codigo": codigo})
 
 @app.post("/api/clientes/{codigo}/editar")
@@ -742,8 +792,13 @@ async def editar_cliente(codigo: str, request: Request):
         data.get("cuit", ""),
         data.get("direccion", ""),
         data.get("ciudad", ""),
+        data.get("emails", []),
     )
     return JSONResponse({"ok": ok})
+
+@app.get("/api/clientes/{codigo}/emails")
+async def emails_cliente(codigo: str):
+    return JSONResponse({"ok": True, "emails": db.obtener_emails_cliente(codigo)})
 
 @app.get("/agenda", response_class=HTMLResponse)
 async def agenda_page(request: Request):

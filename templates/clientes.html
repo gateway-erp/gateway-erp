@@ -99,6 +99,24 @@
     .msg-err { color: var(--red);   font-size: 12px; text-align: center; margin-top: 8px; display: none; }
 
     .empty { color: var(--text-dim); font-size: 13px; padding: 20px 0; }
+
+    /* emails del cliente */
+    .emails-label { display: flex; align-items: center; justify-content: space-between; }
+    .btn-add-email {
+      background: none; border: 1px solid var(--navy-line); color: var(--accent);
+      font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 6px;
+      padding: 2px 8px; font-family: var(--font-main);
+    }
+    .btn-add-email:hover { border-color: var(--accent); }
+    .email-row { display: flex; gap: 6px; margin-bottom: 6px; }
+    .email-row input { flex: 1; min-width: 0; }
+    .email-row input.email-etiqueta { flex: 0 0 110px; }
+    .btn-del-email {
+      background: none; border: 1px solid var(--navy-line); color: var(--red);
+      border-radius: 6px; width: 30px; flex-shrink: 0; cursor: pointer; font-size: 14px;
+    }
+    .btn-del-email:hover { border-color: var(--red); }
+    .emails-empty { color: var(--text-dim); font-size: 12px; padding: 4px 0 8px; }
   </style>
 </head>
 <body>
@@ -155,6 +173,7 @@
             data-cuit="{{ (c.cuit or '') | e }}"
             data-direccion="{{ (c.direccion or '') | e }}"
             data-ciudad="{{ (c.ciudad or '') | e }}"
+            data-emails="{{ (c.emails or []) | tojson | e }}"
             onclick="abrirModalBtn(this)">
             Editar
           </button>
@@ -175,6 +194,13 @@
     <div class="field"><label>CUIT</label><input type="text" id="edit-cuit" placeholder="XX-XXXXXXXX-X" oninput="formatCuit(this)" onblur="formatCuit(this)"></div>
     <div class="field"><label>Dirección</label><input type="text" id="edit-direccion"></div>
     <div class="field"><label>Ciudad / CP</label><input type="text" id="edit-ciudad"></div>
+    <div class="field">
+      <label class="emails-label">
+        Emails para enviar presupuestos
+        <button type="button" class="btn-add-email" onclick="agregarFilaEmail()">+ Agregar</button>
+      </label>
+      <div id="emails-list"></div>
+    </div>
     <p class="msg-ok" id="msg-ok">✓ Guardado correctamente</p>
     <p class="msg-err" id="msg-err">Error al guardar. Intentá de nuevo.</p>
     <div class="modal-actions">
@@ -203,6 +229,31 @@ function filtrar() {
   document.getElementById('empty').style.display = visible === 0 ? '' : 'none';
 }
 
+function filaEmailHtml(email, etiqueta) {
+  return `<div class="email-row">
+    <input type="text" class="email-etiqueta" placeholder="Etiqueta (opcional)" value="${(etiqueta||'').replace(/"/g,'&quot;')}">
+    <input type="email" class="email-direccion" placeholder="mail@cliente.com" value="${(email||'').replace(/"/g,'&quot;')}">
+    <button type="button" class="btn-del-email" onclick="this.parentElement.remove()" title="Quitar">✕</button>
+  </div>`;
+}
+
+function agregarFilaEmail(email, etiqueta) {
+  document.getElementById('emails-list').insertAdjacentHTML('beforeend', filaEmailHtml(email, etiqueta));
+}
+
+function cargarFilasEmail(emails) {
+  const cont = document.getElementById('emails-list');
+  cont.innerHTML = '';
+  (emails || []).forEach(e => agregarFilaEmail(e.email, e.etiqueta));
+}
+
+function leerEmailsFormulario() {
+  return Array.from(document.querySelectorAll('#emails-list .email-row')).map(row => ({
+    email:    row.querySelector('.email-direccion').value.trim(),
+    etiqueta: row.querySelector('.email-etiqueta').value.trim(),
+  })).filter(e => e.email);
+}
+
 function abrirNuevo() {
   document.getElementById('modal-titulo').textContent = 'Nuevo cliente';
   document.getElementById('edit-codigo').value    = '';
@@ -210,6 +261,7 @@ function abrirNuevo() {
   document.getElementById('edit-cuit').value      = '';
   document.getElementById('edit-direccion').value = '';
   document.getElementById('edit-ciudad').value    = '';
+  cargarFilasEmail([]);
   document.getElementById('msg-ok').style.display  = 'none';
   document.getElementById('msg-err').style.display = 'none';
   document.getElementById('modal-overlay').classList.add('open');
@@ -217,22 +269,26 @@ function abrirNuevo() {
 }
 
 function abrirModalBtn(btn) {
+  let emails = [];
+  try { emails = JSON.parse(btn.dataset.emails || '[]'); } catch(e) {}
   abrirModal(
     btn.dataset.codigo,
     btn.dataset.nombre,
     btn.dataset.cuit,
     btn.dataset.direccion,
     btn.dataset.ciudad,
+    emails,
   );
 }
 
-function abrirModal(codigo, nombre, cuit, direccion, ciudad) {
+function abrirModal(codigo, nombre, cuit, direccion, ciudad, emails) {
   document.getElementById('modal-titulo').textContent = 'Editar cliente';
   document.getElementById('edit-codigo').value    = codigo;
   document.getElementById('edit-nombre').value    = nombre;
   document.getElementById('edit-cuit').value      = cuit;
   document.getElementById('edit-direccion').value = direccion;
   document.getElementById('edit-ciudad').value    = ciudad;
+  cargarFilasEmail(emails || []);
   document.getElementById('msg-ok').style.display  = 'none';
   document.getElementById('msg-err').style.display = 'none';
   document.getElementById('modal-overlay').classList.add('open');
@@ -249,6 +305,7 @@ async function guardar() {
   const cuit      = document.getElementById('edit-cuit').value.trim();
   const direccion = document.getElementById('edit-direccion').value.trim();
   const ciudad    = document.getElementById('edit-ciudad').value.trim();
+  const emails    = leerEmailsFormulario();
   if (!nombre) return;
 
   const btn = document.querySelector('#modal-overlay .btn-save');
@@ -260,11 +317,12 @@ async function guardar() {
   try {
     const res  = await fetch(url, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({nombre, cuit, direccion, ciudad}),
+      body: JSON.stringify({nombre, cuit, direccion, ciudad, emails}),
     });
     const data = await res.json();
     if (data.ok) {
       document.getElementById('msg-ok').style.display = '';
+      const emailsAttr = JSON.stringify(emails).replace(/"/g, '&quot;');
       if (esNuevo) {
         // Agregar fila a la tabla
         const cod = data.codigo;
@@ -275,7 +333,7 @@ async function guardar() {
         tr.innerHTML = `<td class="cod">C-${String(cod).padStart(4,'0')}</td>
           <td>${nombre}</td><td>${cuit||'—'}</td>
           <td>${direccion||'—'}</td><td>${ciudad||'—'}</td>
-          <td><button class="btn-edit" data-codigo="${cod}" data-nombre="${nombre.replace(/"/g,'&quot;')}" data-cuit="${(cuit||'').replace(/"/g,'&quot;')}" data-direccion="${(direccion||'').replace(/"/g,'&quot;')}" data-ciudad="${(ciudad||'').replace(/"/g,'&quot;')}" onclick="abrirModalBtn(this)">Editar</button></td>`;
+          <td><button class="btn-edit" data-codigo="${cod}" data-nombre="${nombre.replace(/"/g,'&quot;')}" data-cuit="${(cuit||'').replace(/"/g,'&quot;')}" data-direccion="${(direccion||'').replace(/"/g,'&quot;')}" data-ciudad="${(ciudad||'').replace(/"/g,'&quot;')}" data-emails="${emailsAttr}" onclick="abrirModalBtn(this)">Editar</button></td>`;
         tbody.appendChild(tr);
       } else {
         const tr = document.querySelector(`#tbody tr[data-codigo="${codigo}"]`);
@@ -285,6 +343,8 @@ async function guardar() {
           tr.cells[3].textContent = direccion || '—';
           tr.cells[4].textContent = ciudad || '—';
           tr.dataset.nombre = nombre.toLowerCase();
+          const editBtn = tr.querySelector('.btn-edit');
+          if (editBtn) editBtn.dataset.emails = emailsAttr;
         }
       }
       setTimeout(() => document.getElementById('modal-overlay').classList.remove('open'), 1000);

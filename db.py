@@ -71,7 +71,17 @@ def _ws(name, headers):
 
 
 # ── CLIENTES ──────────────────────────────────────────────────────────────────
-_H_CLI = ["codigo", "nombre", "cuit", "direccion", "ciudad"]
+_H_CLI = ["codigo", "nombre", "cuit", "direccion", "ciudad", "emails_json"]
+
+def parse_emails_json(raw):
+    """emails_json: lista de {email, etiqueta}. Tolerante a vacío/corrupto."""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
 
 _cache_clientes = {"data": None, "ts": 0}
 
@@ -103,15 +113,17 @@ def crear_cliente(cliente):
         cliente.get("cuit", ""),
         cliente.get("direccion", ""),
         cliente.get("ciudad", ""),
+        json.dumps(cliente.get("emails", []), ensure_ascii=False),
     ])
     _invalidar_cache_clientes()
 
-def crear_cliente_nuevo(nombre, cuit="", direccion="", ciudad=""):
+def crear_cliente_nuevo(nombre, cuit="", direccion="", ciudad="", emails=None):
     """Crea un cliente auto-asignando el próximo código. Retorna el código asignado."""
     clientes = load_clientes()
     codigos = [int(c.get("codigo", 0)) for c in clientes if str(c.get("codigo","")).isdigit()]
     nuevo_codigo = max(codigos, default=0) + 1
-    crear_cliente({"codigo": nuevo_codigo, "nombre": nombre, "cuit": cuit, "direccion": direccion, "ciudad": ciudad})
+    crear_cliente({"codigo": nuevo_codigo, "nombre": nombre, "cuit": cuit, "direccion": direccion,
+                   "ciudad": ciudad, "emails": emails or []})
     return nuevo_codigo
 
 def actualizar_cuit(codigo, cuit):
@@ -121,7 +133,7 @@ def actualizar_cuit(codigo, cuit):
             ws.update_cell(i, _H_CLI.index("cuit") + 1, cuit)
             break
 
-def actualizar_cliente(codigo, nombre, cuit, direccion, ciudad):
+def actualizar_cliente(codigo, nombre, cuit, direccion, ciudad, emails=None):
     ws = _ws("clientes", _H_CLI)
     for i, r in enumerate(ws.get_all_records(), start=2):
         if str(r["codigo"]) == str(codigo):
@@ -129,9 +141,29 @@ def actualizar_cliente(codigo, nombre, cuit, direccion, ciudad):
             ws.update_cell(i, _H_CLI.index("cuit") + 1,      cuit)
             ws.update_cell(i, _H_CLI.index("direccion") + 1, direccion)
             ws.update_cell(i, _H_CLI.index("ciudad") + 1,    ciudad)
+            if emails is not None:
+                ws.update_cell(i, _H_CLI.index("emails_json") + 1, json.dumps(emails, ensure_ascii=False))
             _invalidar_cache_clientes()
             return True
     return False
+
+def _norm_codigo_cliente(codigo):
+    """Acepta '4', '0004' o el formato 'C-0004' que usa historial.codigo_cliente."""
+    s = str(codigo).strip()
+    if s.upper().startswith("C-"):
+        s = s[2:]
+    try:
+        return str(int(s))
+    except ValueError:
+        return s
+
+def obtener_emails_cliente(codigo):
+    """Lista de {email, etiqueta} guardados para un cliente (por código)."""
+    codigo = _norm_codigo_cliente(codigo)
+    for c in load_clientes():
+        if _norm_codigo_cliente(c.get("codigo")) == codigo:
+            return parse_emails_json(c.get("emails_json", ""))
+    return []
 
 def next_codigo_cliente():
     records = load_clientes()

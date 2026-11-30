@@ -307,6 +307,7 @@
       font-family: var(--font-main); transition: opacity .15s;
     }
     .btn-card:hover { opacity: .85; }
+    .btn-mail      { background: rgba(139,163,204,.14); color: var(--text-dim); }
     .btn-aprobar   { background: rgba(34,197,94,.18);  color: #86EFAC; }
     .btn-facturar  { background: rgba(59,130,246,.18); color: #93C5FD; }
     .btn-cobrar    { background: rgba(245,158,11,.18); color: #FCD34D; }
@@ -685,6 +686,7 @@
                 {% elif p.archivo %}
                 <a href="/pdf/{{ p.archivo }}" target="_blank" class="btn-pdf-card">PDF</a>
                 {% endif %}
+                <button class="btn-card btn-mail" onclick="abrirEnviarMail('{{ p.numero }}','{{ p.cliente_nombre | e }}','{{ p.codigo_cliente or '' }}')">✉ Mail</button>
                 <button class="btn-card btn-aprobar" onclick="abrirAprobar('{{ p.numero }}','{{ p.cliente_nombre | e }}')">Aprobar</button>
                 <button class="btn-card btn-rechazar" onclick="rechazar('{{ p.numero }}',this)">Rechazado</button>
                 <button class="btn-card btn-eliminar" onclick="eliminarPresupuesto('{{ p.numero }}',this)">✕</button>
@@ -855,6 +857,42 @@
 
 </div><!-- /page -->
 
+
+<!-- ═══════════════════════════════════════════════════════════════
+     MODAL ENVIAR POR MAIL
+═══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-mail">
+  <div class="modal">
+    <button class="modal-close" onclick="cerrarModal('modal-mail')">×</button>
+    <div class="modal-title">Enviar presupuesto por mail</div>
+    <div class="modal-subtitle" id="modal-mail-sub"></div>
+    <div class="form-group">
+      <label class="form-label">Destinatarios</label>
+      <div id="mail-destinatarios-guardados" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
+      <div style="display:flex;gap:6px">
+        <input class="form-input" type="email" id="mail-destinatario-nuevo" placeholder="agregar otro mail…" style="flex:1">
+        <button type="button" class="btn-modal-cancel" style="padding:0 14px" onclick="agregarDestinatarioSuelto()">+</button>
+      </div>
+      <div id="mail-destinatarios-sueltos" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Asunto</label>
+      <input class="form-input" type="text" id="mail-asunto">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Mensaje</label>
+      <textarea class="form-input" id="mail-cuerpo" rows="5" style="resize:vertical"></textarea>
+    </div>
+    <p id="mail-error" style="color:var(--red);font-size:12px;margin-bottom:4px;display:none"></p>
+    <div class="modal-footer">
+      <button type="button" class="btn-modal-cancel" onclick="cerrarModal('modal-mail')">Cancelar</button>
+      <button type="button" class="btn-modal-confirm" id="btn-mail-ok" onclick="enviarMailPresupuesto()">
+        <span class="loading-spinner" id="spin-mail"></span>
+        Enviar
+      </button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════════════════
      MODAL APROBAR (OC)
@@ -1062,6 +1100,99 @@ function cerrarAviso() {
 try {
   if (!localStorage.getItem(AVISO_KEY)) abrirModal('modal-aviso');
 } catch(e) { abrirModal('modal-aviso'); }
+
+let mailDestinatariosSueltos = [];
+
+function filaDestinatarioHtml(email, etiqueta, checked) {
+  const label = etiqueta ? `${etiqueta} — ${email}` : email;
+  return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer">
+    <input type="checkbox" class="mail-dest-chk" value="${email.replace(/"/g,'&quot;')}" ${checked ? 'checked' : ''}>
+    ${label}
+  </label>`;
+}
+
+function agregarDestinatarioSuelto() {
+  const input = document.getElementById('mail-destinatario-nuevo');
+  const email = input.value.trim();
+  if (!email) return;
+  mailDestinatariosSueltos.push(email);
+  input.value = '';
+  renderDestinatariosSueltos();
+}
+
+function renderDestinatariosSueltos() {
+  document.getElementById('mail-destinatarios-sueltos').innerHTML = mailDestinatariosSueltos
+    .map((email, i) => `<label style="display:flex;align-items:center;gap:7px;font-size:12px">
+      <input type="checkbox" class="mail-dest-chk" value="${email.replace(/"/g,'&quot;')}" checked>
+      ${email}
+      <button type="button" onclick="mailDestinatariosSueltos.splice(${i},1); renderDestinatariosSueltos();" style="margin-left:auto;background:none;border:none;color:var(--red);cursor:pointer;font-size:13px">✕</button>
+    </label>`).join('');
+}
+
+async function abrirEnviarMail(numero, cliente, codigoCliente) {
+  document.getElementById('mail-error').style.display = 'none';
+  document.getElementById('modal-mail-sub').textContent = numero + ' — ' + cliente;
+  document.getElementById('mail-asunto').value = `Presupuesto ${numero} — Gateway`;
+  document.getElementById('mail-cuerpo').value = `Estimados,\n\nAdjuntamos el presupuesto ${numero}.\n\nSaludos,\nGateway`;
+  document.getElementById('btn-mail-ok').dataset.numero = numero;
+  mailDestinatariosSueltos = [];
+  renderDestinatariosSueltos();
+
+  const cont = document.getElementById('mail-destinatarios-guardados');
+  cont.innerHTML = '<span style="font-size:12px;color:var(--text-dim)">Buscando mails guardados…</span>';
+  abrirModal('modal-mail');
+
+  try {
+    const res  = await fetch(`/api/clientes/${encodeURIComponent(codigoCliente)}/emails`);
+    const data = await res.json();
+    const emails = (data.emails || []);
+    cont.innerHTML = emails.length
+      ? emails.map(e => filaDestinatarioHtml(e.email, e.etiqueta, true)).join('')
+      : '<span style="font-size:12px;color:var(--text-dim)">Este cliente no tiene mails guardados — agregá uno abajo.</span>';
+  } catch (e) {
+    cont.innerHTML = '<span style="font-size:12px;color:var(--text-dim)">No se pudieron cargar los mails guardados.</span>';
+  }
+}
+
+async function enviarMailPresupuesto() {
+  const numero = document.getElementById('btn-mail-ok').dataset.numero;
+  const destinatarios = Array.from(document.querySelectorAll('.mail-dest-chk:checked')).map(c => c.value);
+  const errEl = document.getElementById('mail-error');
+  errEl.style.display = 'none';
+
+  if (!destinatarios.length) {
+    errEl.textContent = 'Elegí al menos un destinatario.';
+    errEl.style.display = '';
+    return;
+  }
+
+  const btn = document.getElementById('btn-mail-ok');
+  const spin = document.getElementById('spin-mail');
+  btn.disabled = true; spin.style.display = 'inline-block';
+
+  try {
+    const res = await fetch(`/api/presupuesto/${encodeURIComponent(numero)}/enviar-mail`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        destinatarios,
+        asunto: document.getElementById('mail-asunto').value,
+        cuerpo: document.getElementById('mail-cuerpo').value,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      cerrarModal('modal-mail');
+    } else {
+      errEl.textContent = data.error || 'No se pudo enviar el mail.';
+      errEl.style.display = '';
+    }
+  } catch (e) {
+    errEl.textContent = 'Error de conexión al enviar.';
+    errEl.style.display = '';
+  }
+
+  btn.disabled = false; spin.style.display = 'none';
+}
 
 function abrirAprobar(numero, cliente) {
   document.getElementById('aprobar-numero').value = numero;

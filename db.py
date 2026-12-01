@@ -165,9 +165,19 @@ def obtener_emails_cliente(codigo):
             return parse_emails_json(c.get("emails_json", ""))
     return []
 
+def _limpiar_email(s):
+    """Saca espacios y comillas sueltas (típicas de un copy-paste desde un
+    Excel/CSV) que, sin esto, terminan formando parte del mail guardado."""
+    return str(s or "").strip().strip("'\"“”‘’").strip()
+
 def set_emails_cliente(codigo, emails):
     """Reemplaza la lista completa de emails guardados de un cliente."""
     codigo = _norm_codigo_cliente(codigo)
+    emails = [
+        {"email": _limpiar_email(e.get("email", "")), "etiqueta": str(e.get("etiqueta", "")).strip()}
+        for e in emails
+    ]
+    emails = [e for e in emails if e["email"]]
     ws = _ws("clientes", _H_CLI)
     for i, r in enumerate(ws.get_all_records(), start=2):
         if _norm_codigo_cliente(r.get("codigo")) == codigo:
@@ -178,7 +188,7 @@ def set_emails_cliente(codigo, emails):
 
 def agregar_email_cliente(codigo, email, etiqueta=""):
     """Suma un email nuevo a los guardados de un cliente (sin duplicar). Retorna la lista actualizada."""
-    email = email.strip()
+    email = _limpiar_email(email)
     etiqueta = etiqueta.strip()
     emails = obtener_emails_cliente(codigo)
     if any(e.get("email", "").strip().lower() == email.lower() for e in emails):

@@ -13,9 +13,28 @@ Configuración por variables de entorno (no hay nada hardcodeado a propósito):
 """
 import os
 import time
+import socket
 import smtplib
 import imaplib
+import contextlib
 from email.message import EmailMessage
+
+
+@contextlib.contextmanager
+def _solo_ipv4():
+    """Fuerza resolución IPv4. El contenedor de Render no tiene salida por
+    IPv6 y el host de Ferozo publica un registro AAAA — sin este parche la
+    conexión falla con 'Network is unreachable' al intentar la ruta IPv6
+    antes de llegar a probar IPv4. El hostname original se sigue usando para
+    la verificación del certificado TLS, solo se filtra la familia de red."""
+    original = socket.getaddrinfo
+    def solo_ipv4(host, port, family=0, type=0, proto=0, flags=0):
+        return original(host, port, socket.AF_INET, type, proto, flags)
+    socket.getaddrinfo = solo_ipv4
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = original
 
 
 def _config():
@@ -47,6 +66,9 @@ def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre
             "de entorno MAIL_ADDRESS / MAIL_PASSWORD / MAIL_SMTP_HOST)."
         )
 
+    destinatarios = [d.strip().strip("'\"“”‘’").strip() for d in destinatarios]
+    destinatarios = [d for d in destinatarios if d]
+
     msg = EmailMessage()
     msg["From"]    = cfg["email"]
     msg["To"]      = ", ".join(destinatarios)
@@ -60,27 +82,28 @@ def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre
                 filename=adjunto_nombre or os.path.basename(adjunto_path),
             )
 
-    # Puerto 465 = SSL directo (smtps); cualquier otro (ej. 587) = STARTTLS.
-    if cfg["smtp_port"] == 465:
-        with smtplib.SMTP_SSL(cfg["smtp_host"], cfg["smtp_port"], timeout=20) as s:
-            s.login(cfg["email"], cfg["password"])
-            s.send_message(msg)
-    else:
-        with smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], timeout=20) as s:
-            s.starttls()
-            s.login(cfg["email"], cfg["password"])
-            s.send_message(msg)
+    with _solo_ipv4():
+        # Puerto 465 = SSL directo (smtps); cualquier otro (ej. 587) = STARTTLS.
+        if cfg["smtp_port"] == 465:
+            with smtplib.SMTP_SSL(cfg["smtp_host"], cfg["smtp_port"], timeout=20) as s:
+                s.login(cfg["email"], cfg["password"])
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], timeout=20) as s:
+                s.starttls()
+                s.login(cfg["email"], cfg["password"])
+                s.send_message(msg)
 
-    try:
-        with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
-            imap.login(cfg["email"], cfg["password"])
-            imap.append(
-                cfg["sent_folder"], "\\Seen",
-                imaplib.Time2Internaldate(time.time()), msg.as_bytes(),
-            )
-    except Exception as e:
-        # El mail ya salió — que no se haya podido guardar la copia en
-        # Enviados no debería reportarse como un error de envío.
-        print(f"[mailer] No se pudo guardar copia en '{cfg['sent_folder']}': {e}")
+        try:
+            with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
+                imap.login(cfg["email"], cfg["password"])
+                imap.append(
+                    cfg["sent_folder"], "\\Seen",
+                    imaplib.Time2Internaldate(time.time()), msg.as_bytes(),
+                )
+        except Exception as e:
+            # El mail ya salió — que no se haya podido guardar la copia en
+            # Enviados no debería reportarse como un error de envío.
+            print(f"[mailer] No se pudo guardar copia en '{cfg['sent_folder']}': {e}")
 
     return True

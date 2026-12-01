@@ -61,25 +61,6 @@ async def debug_drive():
         return JSONResponse({"ok": False, "error": str(e), "trace": traceback.format_exc()})
 
 
-@app.get("/debug-mail-net")
-async def debug_mail_net(host: str = ""):
-    """Diagnóstico temporal: prueba conexión TCP cruda a los puertos de mail
-    (sin login, sin credenciales) para ver cuáles bloquea la red de Render."""
-    import socket
-    host = host or os.environ.get("MAIL_SMTP_HOST", "")
-    try:
-        ipv4 = socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
-    except Exception as e:
-        return JSONResponse({"host": host, "error_resolviendo_ipv4": str(e)})
-    resultados = {}
-    for puerto in (465, 587, 993, 25):
-        try:
-            with socket.create_connection((ipv4, puerto), timeout=6):
-                resultados[puerto] = "OK"
-        except Exception as e:
-            resultados[puerto] = f"FALLO: {e}"
-    return JSONResponse({"host": host, "ipv4": ipv4, "resultados": resultados})
-
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
     historial  = db.load_historial()

@@ -2,22 +2,33 @@
 
 ---
 
-## 🔴 Envío de presupuestos por mail — falta cargar la contraseña en Render
+## 🔴 Envío de presupuestos por mail — falta confirmar entrega real y texto del cuerpo
 
-Está todo implementado (ver "Resueltos" más abajo: emails por cliente + el paso de "¿Enviar por mail?" al terminar de generar el presupuesto + envío por SMTP con copia en "Enviados" por IMAP), pero el envío real todavía no funciona porque faltan las variables de entorno en Render — el usuario no tenía a mano la contraseña de la casilla en el momento.
+Está todo implementado (ver "Resueltos" más abajo). El envío real **ya no es por SMTP directo**: se detectó que Render bloquea a nivel de red los puertos salientes de SMTP (25/465/587 — confirmado con un diagnóstico temporal que colgaba incluso contra `smtp.gmail.com`, mientras que IMAP 993 y HTTPS 443 sí funcionan). Se migró `mailer.py` a la API HTTP de Brevo (`https://api.brevo.com/v3/smtp/email`), manteniendo la copia en "Enviados" por IMAP (ese puerto sigue abierto).
 
-Datos ya confirmados (DonWeb/Ferozo):
+Variables de entorno en Render (`gateway-erp` → Environment), estado actual:
 ```
-MAIL_ADDRESS    = administracion@gateway.com.ar
-MAIL_SMTP_HOST  = xj000030.ferozo.com
-MAIL_SMTP_PORT  = 465   (SSL directo)
-MAIL_IMAP_HOST  = xj000030.ferozo.com
-MAIL_IMAP_PORT  = 993   (SSL)
-MAIL_PASSWORD   = (falta — la contraseña de esa casilla)
-```
-`MAIL_SENT_FOLDER` se puede dejar sin definir (default `INBOX.Sent`, el estándar en cPanel/Ferozo) salvo que al probar se vea que esa casilla usa otro nombre.
+BREVO_API_KEY     = cargada (clave API de Brevo, permiso "Emails transaccionales: Todos")
+MAIL_ADDRESS      = administracion@gateway.com.ar
+MAIL_FROM_NOMBRE  = (opcional, default "Gateway")
 
-**Cuando el usuario diga "GUIAME CON LA CONFIG DEL MAIL"**: guiarlo paso a paso para cargar estas variables en Render (Settings → Environment del servicio), y después probar un envío real generando un presupuesto para confirmar que llega el mail y que queda la copia en "Enviados" de esa casilla.
+-- para la copia en "Enviados" (opcional, no bloquea el envío si falta) --
+MAIL_PASSWORD     = cargada
+MAIL_IMAP_HOST    = xj000030.ferozo.com
+MAIL_IMAP_PORT    = 993
+MAIL_SENT_FOLDER  = (opcional, default INBOX.Sent)
+```
+`GET /api/mail/estado` ya devuelve `{"configurado": true}`.
+
+Configuración ya hecha en Brevo + DonWeb (guiado paso a paso por chat con capturas, 2026-12-01):
+- Cuenta Brevo creada, teléfono verificado.
+- Dominio `gateway.com.ar` autenticado en Brevo (4 registros DNS cargados en la Zona DNS de DonWeb: código Brevo, 2x CNAME DKIM, 1x TXT DMARC). Se encontró y eliminó un registro `_dmarc` viejo duplicado (`v=DMARC1; p=none` sin `rua=`) que hacía que Brevo reportara "varios registros DMARC" — quedó uno solo, el de Brevo.
+- Remitente `administracion@gateway.com.ar` agregado y verificado en Brevo (firma DKIM ✓, DMARC ✓).
+
+**Pendiente antes de dar por cerrado el feature:**
+- [ ] Primer mail de prueba llegó pero salió desde el dominio sandbox de Brevo (`...@NNNNNNN.brevosend.com`) en vez de `administracion@gateway.com.ar` — típico de cuenta nueva en revisión para envío transaccional. El usuario confirmó que el teléfono ya estaba verificado de antes (no era ese el motivo). Decidió esperar un rato antes de reintentar. **Falta volver a probar un envío y confirmar que el remitente ya sale correcto.**
+- [ ] **Definir el texto del cuerpo del mail** (asunto/cuerpo) que acompaña al PDF adjunto — hoy `main.py` aplica un texto por defecto genérico, nunca se definió con el usuario cuál debería ser el real.
+- [ ] **Corroborar que los mails quedan guardados en "Enviados"** de `administracion@gateway.com.ar` (paso IMAP de `mailer.py`) — no verificado todavía en un envío real exitoso.
 
 ---
 
@@ -104,7 +115,7 @@ El 2026-10-13 se detectó que un fix ya hecho y commiteado localmente nunca lleg
 - [x] **Fix: el filtro de cliente no afectaba a Rechazados**: esas tarjetas viven fuera del `.kanban` y no tenían `data-cliente` — quedaban siempre visibles sin importar el cliente elegido. Agregado el atributo y ampliado el filtro para incluirlas; el contador del acordeón "Rechazados (N)" también se actualiza. Aviso de novedades actualizado para mencionar la nueva vista. (2026-11-28)
 - [x] **Fix: el badge "vencidos" tampoco respetaba el filtro de cliente**: se calculaba una sola vez al cargar la página sobre todas las tarjetas, sin importar si después quedaban ocultas por el filtro. Ahora se recalcula solo con las tarjetas visibles. (2026-11-28)
 - [x] **Panel de clientes disponible en las 4 vistas (no solo en "Clientes como raíz")**: primer intento lo ocultó fuera de la vista 4 por error — el usuario aclaró que tiene que verse siempre, el único ajuste real era que en la vista 2 ("mitad y mitad" con la agenda) el panel arranque colapsado (a un chip) para no robarle ancho, en vez de aparecer apretado al costado. El filtro de cliente elegido ahora persiste al cambiar de vista (antes se reseteaba). De paso se corrigió que el panel quedaba colapsado para siempre después de visitar la vista 2 una vez — ahora se re-expande solo al entrar a cualquier otra vista (salvo que ya haya un cliente elegido). (2026-11-28)
-- [x] **Envío de presupuestos por mail — implementado, falta solo la contraseña (ver 🔴 arriba)**: pedido del operador para no tener que pasar a Outlook/webmail a mano. No es un módulo aparte: es un paso más de la propia creación del presupuesto. Cada cliente puede tener varios emails guardados (con etiqueta opcional, ej. "Compras"). Al apretar "Generar PDF" (o "Actualizar PDF" al editar), además de descargarse el PDF como siempre, aparece un modal "¿Enviar el presupuesto por mail?" con los destinatarios guardados de ese cliente precargados como chips — se puede escribir para filtrar esa lista (autocomplete tipo el buscador de clientes), abrir un desplegable "▾ todos" para ver todos sin filtrar, sacar algún chip, o escribir un mail nuevo (si no matchea ninguno guardado, ofrece "+ Agregar y guardarlo para este cliente", que lo suma a la ficha del cliente en la misma hoja de Sheets). El envío es por SMTP (`mailer.py`) y deja además una copia en la carpeta "Enviados" del buzón por IMAP APPEND, para que se vea igual que si lo hubiera mandado el operador a mano. Se puede "Omitir" sin mandar nada. Además se dejó un botón "✉ Mail" en el kanban (presupuestos Enviados) como atajo para reenviar más tarde sin tener que regenerar el PDF. Todo gateado por variables de entorno `MAIL_*` — mientras no estén cargadas, muestra un error claro en vez de fallar silenciosamente. (2026-11-30)
+- [x] **Envío de presupuestos por mail — implementado, en verificación final (ver 🔴 arriba)**: pedido del operador para no tener que pasar a Outlook/webmail a mano. No es un módulo aparte: es un paso más de la propia creación del presupuesto. Cada cliente puede tener varios emails guardados (con etiqueta opcional, ej. "Compras"). Al apretar "Generar PDF" (o "Actualizar PDF" al editar), además de descargarse el PDF como siempre, aparece un modal "¿Enviar el presupuesto por mail?" con los destinatarios guardados de ese cliente precargados como chips — se puede escribir para filtrar esa lista (autocomplete tipo el buscador de clientes), abrir un desplegable "▾ todos" para ver todos sin filtrar, sacar algún chip, o escribir un mail nuevo (si no matchea ninguno guardado, ofrece "+ Agregar y guardarlo para este cliente", que lo suma a la ficha del cliente en la misma hoja de Sheets). El envío es por la API HTTP de Brevo — no por SMTP directo, Render bloquea esos puertos salientes (ver 🔴 arriba) — y deja además una copia en la carpeta "Enviados" del buzón por IMAP APPEND, para que se vea igual que si lo hubiera mandado el operador a mano. Se puede "Omitir" sin mandar nada. Además se dejó un botón "✉ Mail" en el kanban (presupuestos Enviados) como atajo para reenviar más tarde sin tener que regenerar el PDF. Todo gateado por variables de entorno — mientras no estén cargadas, muestra un error claro en vez de fallar silenciosamente. (2026-11-30/2026-12-01)
 - [x] Hosting: Render free plan — `gestion.gateway.com.ar` live
 - [x] Google Sheets como DB — Service Account configurado, todas las hojas activas
 - [x] Google Drive como almacenamiento persistente — PDFs subidos automáticamente por cliente
@@ -131,4 +142,4 @@ El 2026-10-13 se detectó que un fix ya hecho y commiteado localmente nunca lleg
 - [x] Imagen de agenda: encabezado reordenado — fecha arriba y más grande (resalta más), "📅🔧 AGENDA DEL DÍA" abajo en azul
 
 ---
-*Última actualización: 2026-11-30 (envío de presupuestos por mail — implementado, pendiente solo la contraseña en Render; 4ta vista "Clientes como raíz" disponible en las 4 vistas + fixes de filtro en rechazados/badge de vencidos/contadores de columna/colapso en vista 2; ajuste final de marca de agua a 0.18)*
+*Última actualización: 2026-12-01 (envío de presupuestos por mail: pivote de SMTP directo — bloqueado por Render — a API HTTP de Brevo; dominio gateway.com.ar autenticado y remitente verificado en Brevo; pendiente confirmar remitente real en un envío de prueba, definir texto del cuerpo del mail y corroborar copia en "Enviados"; 4ta vista "Clientes como raíz" disponible en las 4 vistas + fixes de filtro en rechazados/badge de vencidos/contadores de columna/colapso en vista 2; ajuste final de marca de agua a 0.18)*

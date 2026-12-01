@@ -62,11 +62,11 @@ async def debug_drive():
 
 
 @app.get("/debug-mail-net")
-async def debug_mail_net():
+async def debug_mail_net(host: str = ""):
     """Diagnóstico temporal: prueba conexión TCP cruda a los puertos de mail
     (sin login, sin credenciales) para ver cuáles bloquea la red de Render."""
     import socket
-    host = os.environ.get("MAIL_SMTP_HOST", "")
+    host = host or os.environ.get("MAIL_SMTP_HOST", "")
     try:
         ipv4 = socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
     except Exception as e:

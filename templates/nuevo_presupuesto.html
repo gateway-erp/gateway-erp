@@ -574,10 +574,16 @@ let mailChips = [];
 let mailEmailsCliente = [];
 let mailCodigoCliente = null;
 
+function esEmailGuardado(email) {
+  return mailEmailsCliente.some(e => e.email.toLowerCase() === email.toLowerCase());
+}
+
 function renderMailChips() {
-  document.getElementById('mail-chips').innerHTML = mailChips.map((email, i) =>
-    `<span class="mail-chip">${email}<button type="button" onclick="mailChips.splice(${i},1); renderMailChips();">✕</button></span>`
-  ).join('');
+  document.getElementById('mail-chips').innerHTML = mailChips.map((email, i) => {
+    const btnGuardar = esEmailGuardado(email) ? '' :
+      `<button type="button" title="Guardar para este cliente" onclick="guardarMailChip('${esc(email)}')">💾</button>`;
+    return `<span class="mail-chip">${email}${btnGuardar}<button type="button" title="Sacar" onclick="mailChips.splice(${i},1); renderMailChips();">✕</button></span>`;
+  }).join('');
 }
 
 function agregarMailChip(email) {
@@ -587,6 +593,18 @@ function agregarMailChip(email) {
   renderMailChips();
   document.getElementById('mail-input').value = '';
   document.getElementById('mail-sugerencias').classList.remove('open');
+}
+
+async function guardarMailChip(email) {
+  try {
+    const res = await fetch(`/api/clientes/${encodeURIComponent(mailCodigoCliente)}/agregar-email`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json();
+    if (data.ok) mailEmailsCliente = data.emails;
+  } catch (e) { /* no se pudo guardar; el envío de este mail igual sigue en pie */ }
+  renderMailChips();
 }
 
 function emailValido(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
@@ -601,22 +619,10 @@ function renderSugerenciasMail(lista, q) {
   );
   const q2 = (q || '').trim();
   if (q2 && emailValido(q2) && !lista.some(e => e.email.toLowerCase() === q2.toLowerCase())) {
-    items.push(`<div class="autocomplete-item nuevo" onclick="agregarMailNuevo('${esc(q2)}')">+ Agregar "${q2}" (y guardarlo para este cliente)</div>`);
+    items.push(`<div class="autocomplete-item nuevo" onclick="agregarMailChip('${esc(q2)}')">+ Agregar "${q2}"</div>`);
   }
   cont.innerHTML = items.join('') || '<div class="autocomplete-item" style="color:var(--muted)">Sin coincidencias</div>';
   cont.classList.add('open');
-}
-
-async function agregarMailNuevo(email) {
-  agregarMailChip(email);
-  try {
-    const res = await fetch(`/api/clientes/${encodeURIComponent(mailCodigoCliente)}/agregar-email`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
-    if (data.ok) mailEmailsCliente = data.emails;
-  } catch (e) { /* el envío igual puede continuar aunque no se haya podido guardar */ }
 }
 
 document.getElementById('mail-input').addEventListener('input', function() {
@@ -632,7 +638,7 @@ document.getElementById('mail-input').addEventListener('keydown', function(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     const q = this.value.trim();
-    if (emailValido(q)) agregarMailNuevo(q);
+    if (emailValido(q)) agregarMailChip(q);
   }
 });
 
@@ -660,8 +666,10 @@ async function abrirEnviarMailPostGeneracion(numero, codigoCliente, clienteNombr
     const res  = await fetch(`/api/clientes/${encodeURIComponent(codigoCliente)}/emails`);
     const data = await res.json();
     mailEmailsCliente = data.emails || [];
-    mailChips = mailEmailsCliente.map(e => e.email);  // tildados por defecto, se pueden sacar con la ✕
-    renderMailChips();
+    // No se agregan solos: se listan todos los guardados para que el operador
+    // elija con un clic cuáles sumar (clientes con muchos mails, ej. Toyota,
+    // no deberían mandar a todos por defecto).
+    if (mailEmailsCliente.length) renderSugerenciasMail(mailEmailsCliente, '');
   } catch (e) { /* sin mails guardados, el operador puede cargar uno a mano */ }
 }
 

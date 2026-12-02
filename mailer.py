@@ -2,23 +2,31 @@
 
 El envío real NO es por SMTP: Render bloquea a nivel de red los puertos
 salientes de SMTP (25/465/587 — confirmado con un diagnóstico, incluso
-contra smtp.gmail.com), así que se usa la API HTTP de Brevo (puerto 443,
-nunca bloqueado). Después, se deja además una copia en la carpeta
-"Enviados" del buzón vía IMAP APPEND (puerto 993, ese sí abierto) para que
-se vea igual que si el operador lo hubiera mandado a mano desde Outlook o
-la webmail.
+contra smtp.gmail.com), así que se usa la API HTTP de Postmark (puerto 443,
+nunca bloqueado). Después, se deja además una copia en la carpeta "Sent"
+del buzón vía IMAP APPEND (puerto 993, ese sí abierto) para que se vea
+igual que si el operador lo hubiera mandado a mano desde Outlook o la
+webmail.
+
+Se usa Postmark (y no Brevo, que se probó primero) porque Brevo agrega
+automáticamente un link de "Darse de baja" / header List-Unsubscribe a
+TODOS los mails en planes no-Enterprise, incluidos los transaccionales —
+nada profesional en un mail de presupuesto, y si el cliente lo toca queda
+bloqueado para futuros envíos. Postmark no agrega ese link en su stream
+transaccional salvo que uno mismo lo pida.
 
 Configuración por variables de entorno (no hay nada hardcodeado a propósito):
-    BREVO_API_KEY     API key de Brevo (brevo.com → Settings → SMTP & API)
-    MAIL_ADDRESS      la casilla remitente (ej. administracion@gateway.com.ar;
-                       tiene que estar verificada como remitente en Brevo)
-    MAIL_FROM_NOMBRE  nombre que se muestra como remitente (opcional, default "Gateway")
+    POSTMARK_API_TOKEN  Server API Token de Postmark (Servers → tu server → API Tokens)
+    MAIL_ADDRESS         la casilla remitente (ej. administracion@gateway.com.ar;
+                          tiene que estar verificada como "Sender Signature"
+                          o con el dominio autenticado en Postmark)
+    MAIL_FROM_NOMBRE      nombre que se muestra como remitente (opcional, default "Gateway")
 
     -- para la copia en "Enviados" (opcional; si falta, el mail se manda igual) --
     MAIL_PASSWORD     contraseña de esa casilla
     MAIL_IMAP_HOST    servidor IMAP (ej. xj000030.ferozo.com)
     MAIL_IMAP_PORT    puerto IMAP (993 = SSL)
-    MAIL_SENT_FOLDER  nombre de la carpeta "Enviados" (cPanel suele usar "INBOX.Sent")
+    MAIL_SENT_FOLDER  nombre de la carpeta "Enviados"/"Sent" (cPanel suele usar "INBOX.Sent")
 """
 import os
 import time
@@ -53,7 +61,7 @@ def _limpiar(s):
 
 def _config():
     return {
-        "api_key":     os.environ.get("BREVO_API_KEY", ""),
+        "api_token":   os.environ.get("POSTMARK_API_TOKEN", ""),
         "email":       os.environ.get("MAIL_ADDRESS", ""),
         "from_nombre": os.environ.get("MAIL_FROM_NOMBRE", "Gateway"),
         "password":    os.environ.get("MAIL_PASSWORD", ""),
@@ -65,49 +73,55 @@ def _config():
 
 def configurado():
     c = _config()
-    return bool(c["api_key"] and c["email"])
+    return bool(c["api_token"] and c["email"])
 
 
 def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre=None):
-    """Envía un mail vía la API de Brevo y, si puede, deja una copia en
+    """Envía un mail vía la API de Postmark y, si puede, deja una copia en
     "Enviados" por IMAP.
 
-    Lanza RuntimeError si falta configurar BREVO_API_KEY / MAIL_ADDRESS.
+    Lanza RuntimeError si falta configurar POSTMARK_API_TOKEN / MAIL_ADDRESS.
     """
     cfg = _config()
     if not configurado():
         raise RuntimeError(
             "El envío de mails todavía no está configurado (faltan las variables "
-            "de entorno BREVO_API_KEY / MAIL_ADDRESS)."
+            "de entorno POSTMARK_API_TOKEN / MAIL_ADDRESS)."
         )
 
     destinatarios = [_limpiar(d) for d in destinatarios]
     destinatarios = [d for d in destinatarios if d]
 
     payload = {
-        "sender": {"email": cfg["email"], "name": cfg["from_nombre"]},
-        "to": [{"email": d} for d in destinatarios],
-        "subject": asunto,
-        "textContent": cuerpo,
+        "From": f'{cfg["from_nombre"]} <{cfg["email"]}>',
+        "To": ", ".join(destinatarios),
+        "Subject": asunto,
+        "TextBody": cuerpo,
+        "MessageStream": "outbound",
     }
 
     adjunto_bytes = None
     if adjunto_path:
         with open(adjunto_path, "rb") as f:
             adjunto_bytes = f.read()
-        payload["attachment"] = [{
-            "content": base64.b64encode(adjunto_bytes).decode("ascii"),
-            "name": adjunto_nombre or os.path.basename(adjunto_path),
+        payload["Attachments"] = [{
+            "Name": adjunto_nombre or os.path.basename(adjunto_path),
+            "Content": base64.b64encode(adjunto_bytes).decode("ascii"),
+            "ContentType": "application/pdf",
         }]
 
     resp = requests.post(
-        "https://api.brevo.com/v3/smtp/email",
-        headers={"api-key": cfg["api_key"], "Content-Type": "application/json", "Accept": "application/json"},
+        "https://api.postmarkapp.com/email",
+        headers={
+            "X-Postmark-Server-Token": cfg["api_token"],
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
         json=payload,
         timeout=20,
     )
     if resp.status_code >= 300:
-        raise RuntimeError(f"Brevo rechazó el envío ({resp.status_code}): {resp.text}")
+        raise RuntimeError(f"Postmark rechazó el envío ({resp.status_code}): {resp.text}")
 
     # Copia en "Enviados" — opcional, solo si hay credenciales IMAP cargadas.
     if cfg["password"] and cfg["imap_host"]:

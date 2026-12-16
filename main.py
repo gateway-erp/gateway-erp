@@ -539,7 +539,22 @@ async def rechazar(numero: str):
 
 @app.post("/api/eliminar/{numero}")
 async def eliminar_presupuesto(numero: str):
+    historial = db.load_historial()
+    row = next((r for r in historial if str(r["numero"]) == numero), None)
+
     ok = db.eliminar_presupuesto(numero)
+
+    if ok and row and row.get("archivo") and row.get("codigo_cliente"):
+        try:
+            import drive
+            drive.eliminar_presupuesto_drive(
+                row["archivo"], row["codigo_cliente"], row.get("cliente_nombre", "")
+            )
+        except Exception as e:
+            # Ya se borró el renglón del historial; que falle la papelera en
+            # Drive no debería bloquear el borrado del lado de la app.
+            print(f"[Drive] No se pudo enviar a la papelera el PDF de {numero}: {e}")
+
     return JSONResponse({"ok": ok})
 
 @app.post("/api/aprobar/{numero}")

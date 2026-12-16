@@ -174,6 +174,41 @@ def mover_a_rechazados(nombre_archivo, codigo_cliente, nombre_cliente):
     return True
 
 
+def eliminar_presupuesto_drive(nombre_archivo, codigo_cliente, nombre_cliente):
+    """
+    Manda a la papelera de Drive el PDF del presupuesto (reversible — no se
+    borra en forma definitiva). Busca en Presupuestos/ y en
+    Presupuestos/Rechazados/ dentro de la carpeta del cliente.
+    Devuelve True si encontró y papeleó al menos un archivo.
+    """
+    service = _service()
+    clientes_id = _buscar_carpeta(service, "Clientes", DRIVE_ROOT_ID)
+    if not clientes_id:
+        return False
+    nombre_carpeta_cliente = f"C-{int(codigo_cliente):04d} - {nombre_cliente}"
+    cliente_id = _buscar_carpeta(service, nombre_carpeta_cliente, clientes_id)
+    if not cliente_id:
+        return False
+    presup_id = _buscar_carpeta(service, "Presupuestos", cliente_id)
+    if not presup_id:
+        return False
+
+    carpetas = [presup_id]
+    rechazados_id = _buscar_carpeta(service, "Rechazados", presup_id)
+    if rechazados_id:
+        carpetas.append(rechazados_id)
+
+    nombre_esc = nombre_archivo.replace("'", "\\'")
+    encontrado = False
+    for parent_id in carpetas:
+        q = f"name='{nombre_esc}' and '{parent_id}' in parents and trashed=false"
+        archivos = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+        for a in archivos:
+            service.files().update(fileId=a["id"], body={"trashed": True}).execute()
+            encontrado = True
+    return encontrado
+
+
 def subir_documento(pdf_path, nombre_archivo, codigo_cliente, nombre_cliente, subcarpeta="Presupuestos"):
     """Sube cualquier documento a la estructura de Drive."""
     svc_bot = _service()

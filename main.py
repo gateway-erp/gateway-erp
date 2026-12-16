@@ -547,13 +547,16 @@ async def eliminar_presupuesto(numero: str):
     if ok and row and row.get("archivo") and row.get("codigo_cliente"):
         try:
             import drive
+            print(f"[Drive] eliminar {numero}: archivo='{row['archivo']}' "
+                  f"codigo_cliente='{row['codigo_cliente']}' cliente_nombre='{row.get('cliente_nombre','')}'")
             drive.eliminar_presupuesto_drive(
                 row["archivo"], row["codigo_cliente"], row.get("cliente_nombre", "")
             )
         except Exception as e:
+            import traceback
             # Ya se borró el renglón del historial; que falle la papelera en
             # Drive no debería bloquear el borrado del lado de la app.
-            print(f"[Drive] No se pudo enviar a la papelera el PDF de {numero}: {e}")
+            print(f"[Drive] No se pudo enviar a la papelera el PDF de {numero}: {e}\n{traceback.format_exc()}")
 
     return JSONResponse({"ok": ok})
 

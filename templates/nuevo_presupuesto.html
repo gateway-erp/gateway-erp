@@ -526,7 +526,7 @@ document.querySelector('[name="condiciones_presupuesto"]') && (document.querySel
 (function() {
   const m = {{ moneda_inicial | tojson }};
   document.getElementById('moneda-input').value = m;
-  document.querySelectorAll('.tab-btn').forEach(b => {
+  document.querySelectorAll('.moneda-tab').forEach(b => {
     b.classList.toggle('active', b.dataset.moneda === m);
   });
 })();

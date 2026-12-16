@@ -184,13 +184,16 @@ def eliminar_presupuesto_drive(nombre_archivo, codigo_cliente, nombre_cliente):
     service = _service()
     clientes_id = _buscar_carpeta(service, "Clientes", DRIVE_ROOT_ID)
     if not clientes_id:
+        print("[Drive] eliminar: no encontré la carpeta 'Clientes' en la raíz")
         return False
     nombre_carpeta_cliente = f"C-{int(codigo_cliente):04d} - {nombre_cliente}"
     cliente_id = _buscar_carpeta(service, nombre_carpeta_cliente, clientes_id)
     if not cliente_id:
+        print(f"[Drive] eliminar: no encontré la carpeta del cliente '{nombre_carpeta_cliente}'")
         return False
     presup_id = _buscar_carpeta(service, "Presupuestos", cliente_id)
     if not presup_id:
+        print(f"[Drive] eliminar: '{nombre_carpeta_cliente}' no tiene carpeta 'Presupuestos'")
         return False
 
     carpetas = [presup_id]
@@ -206,6 +209,9 @@ def eliminar_presupuesto_drive(nombre_archivo, codigo_cliente, nombre_cliente):
         for a in archivos:
             service.files().update(fileId=a["id"], body={"trashed": True}).execute()
             encontrado = True
+    if not encontrado:
+        print(f"[Drive] eliminar: no encontré el archivo '{nombre_archivo}' en "
+              f"'{nombre_carpeta_cliente}/Presupuestos' ni en su 'Rechazados'")
     return encontrado
 
 

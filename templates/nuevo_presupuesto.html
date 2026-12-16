@@ -204,6 +204,9 @@
     <div class="modal-sub" id="modal-mail-sub"></div>
     <input type="hidden" id="mail-numero">
 
+    <div class="mail-originales-label" id="mail-originales-label" style="display:none">¿Es respuesta a un mail del cliente? (opcional)</div>
+    <div class="mail-originales" id="mail-originales" style="display:none"></div>
+
     <div class="mail-chips" id="mail-chips"></div>
 
     <div class="autocomplete-wrap" id="mail-combo-wrap">
@@ -573,6 +576,39 @@ document.getElementById('form-presupuesto').addEventListener('submit', async fun
 let mailChips = [];
 let mailEmailsCliente = [];
 let mailCodigoCliente = null;
+let mailOriginales = [];
+let mailOriginalSeleccionado = null; // {message_id, asunto} | null
+
+function renderMailOriginales() {
+  const cont  = document.getElementById('mail-originales');
+  const label = document.getElementById('mail-originales-label');
+  if (!mailOriginales.length) {
+    cont.style.display = 'none';
+    label.style.display = 'none';
+    return;
+  }
+  label.style.display = '';
+  cont.style.display = '';
+  const fmt = iso => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  };
+  cont.innerHTML = mailOriginales.map((o, i) => {
+    const sel = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
+    return `<div class="autocomplete-item${sel ? ' seleccionado' : ''}" onclick="elegirMailOriginal(${i})">
+      <span class="nombre">${esc(o.asunto || '(sin asunto)')}</span>
+      <span class="etiqueta">${fmt(o.fecha)}</span>
+     </div>`;
+  }).join('');
+}
+
+function elegirMailOriginal(i) {
+  const o = mailOriginales[i];
+  mailOriginalSeleccionado = (mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id)
+    ? null : { message_id: o.message_id, asunto: o.asunto };
+  renderMailOriginales();
+}
 
 function esEmailGuardado(email) {
   return mailEmailsCliente.some(e => e.email.toLowerCase() === email.toLowerCase());
@@ -654,11 +690,14 @@ document.addEventListener('click', e => {
 async function abrirEnviarMailPostGeneracion(numero, codigoCliente, clienteNombre) {
   mailChips = [];
   mailCodigoCliente = codigoCliente;
+  mailOriginales = [];
+  mailOriginalSeleccionado = null;
   document.getElementById('mail-numero').value = numero;
   document.getElementById('modal-mail-sub').textContent = `${numero} — ${clienteNombre}`;
   document.getElementById('mail-input').value = '';
   document.getElementById('modal-mail-err').style.display = 'none';
   renderMailChips();
+  renderMailOriginales();
   document.getElementById('modal-mail').classList.add('open');
 
   mailEmailsCliente = [];
@@ -671,6 +710,13 @@ async function abrirEnviarMailPostGeneracion(numero, codigoCliente, clienteNombr
     // no deberían mandar a todos por defecto).
     if (mailEmailsCliente.length) renderSugerenciasMail(mailEmailsCliente, '');
   } catch (e) { /* sin mails guardados, el operador puede cargar uno a mano */ }
+
+  try {
+    const res  = await fetch(`/api/clientes/${encodeURIComponent(codigoCliente)}/mails-originales`);
+    const data = await res.json();
+    mailOriginales = data.originales || [];
+    renderMailOriginales();
+  } catch (e) { /* si falla la búsqueda, se manda como mail nuevo sin hilo */ }
 }
 
 function omitirEnvioMail() {
@@ -695,7 +741,11 @@ async function confirmarEnvioMail() {
   try {
     const res = await fetch(`/api/presupuesto/${encodeURIComponent(numero)}/enviar-mail`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ destinatarios: mailChips }),
+      body: JSON.stringify({
+        destinatarios: mailChips,
+        original_message_id: mailOriginalSeleccionado ? mailOriginalSeleccionado.message_id : null,
+        original_subject: mailOriginalSeleccionado ? mailOriginalSeleccionado.asunto : null,
+      }),
     });
     const data = await res.json();
     if (data.ok) {

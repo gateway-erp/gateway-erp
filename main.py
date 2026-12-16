@@ -370,14 +370,25 @@ async def enviar_mail_presupuesto(numero: str, request: Request):
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"No se pudo generar el PDF: {e}"})
 
-    asunto = data.get("asunto", "").strip() or f"Presupuesto {numero} — Gateway"
+    original_message_id = (data.get("original_message_id") or "").strip()
+    original_subject    = (data.get("original_subject") or "").strip()
+
+    if data.get("asunto", "").strip():
+        asunto = data["asunto"].strip()
+    elif original_subject:
+        asunto = original_subject if original_subject.lower().startswith("re:") \
+            else f"RE: {original_subject}"
+    else:
+        asunto = f"Presupuesto {numero} — Gateway"
+
     cuerpo = data.get("cuerpo", "").strip() or (
         f"Estimados,\n\nAdjuntamos el presupuesto {numero}.\n\nSaludos,\nGateway"
     )
 
     try:
         mailer.enviar_mail(destinatarios, asunto, cuerpo,
-                            adjunto_path=output_path, adjunto_nombre=nombre_archivo)
+                            adjunto_path=output_path, adjunto_nombre=nombre_archivo,
+                            in_reply_to=original_message_id or None)
     except RuntimeError as e:
         return JSONResponse({"ok": False, "error": str(e)})
     except Exception as e:
@@ -810,6 +821,12 @@ async def agregar_email_cliente_api(codigo: str, request: Request):
         return JSONResponse({"ok": False, "error": "email requerido"})
     emails = db.agregar_email_cliente(codigo, email, data.get("etiqueta", ""))
     return JSONResponse({"ok": True, "emails": emails})
+
+@app.get("/api/clientes/{codigo}/mails-originales")
+async def mails_originales_cliente(codigo: str):
+    import mailer
+    emails = [e["email"] for e in db.obtener_emails_cliente(codigo)]
+    return JSONResponse({"ok": True, "originales": mailer.buscar_originales(emails)})
 
 @app.get("/agenda", response_class=HTMLResponse)
 async def agenda_page(request: Request):

@@ -30,12 +30,15 @@ Configuración por variables de entorno (no hay nada hardcodeado a propósito):
 """
 import os
 import time
+import email
 import socket
 import base64
 import imaplib
 import contextlib
 import requests
 from email.message import EmailMessage
+from email.header import decode_header
+from email.utils import parsedate_to_datetime
 
 
 @contextlib.contextmanager
@@ -76,9 +79,15 @@ def configurado():
     return bool(c["api_token"] and c["email"])
 
 
-def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre=None):
+def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre=None,
+                 in_reply_to=None):
     """Envía un mail vía la API de Postmark y, si puede, deja una copia en
     "Enviados" por IMAP.
+
+    Si se pasa `in_reply_to` (el Message-ID del mail original del cliente,
+    con los < > incluidos), el mail sale como respuesta real de ese hilo
+    (headers In-Reply-To/References) en vez de como un mail nuevo suelto —
+    así Gmail/Outlook lo agrupan en la misma conversación.
 
     Lanza RuntimeError si falta configurar POSTMARK_API_TOKEN / MAIL_ADDRESS.
     """
@@ -99,6 +108,11 @@ def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre
         "TextBody": cuerpo,
         "MessageStream": "outbound",
     }
+    if in_reply_to:
+        payload["Headers"] = [
+            {"Name": "In-Reply-To", "Value": in_reply_to},
+            {"Name": "References", "Value": in_reply_to},
+        ]
 
     adjunto_bytes = None
     if adjunto_path:
@@ -130,6 +144,9 @@ def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre
             msg["From"]    = cfg["email"]
             msg["To"]      = ", ".join(destinatarios)
             msg["Subject"] = asunto
+            if in_reply_to:
+                msg["In-Reply-To"] = in_reply_to
+                msg["References"]  = in_reply_to
             msg.set_content(cuerpo)
             if adjunto_bytes:
                 msg.add_attachment(
@@ -149,3 +166,74 @@ def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre
             print(f"[mailer] No se pudo guardar copia en '{cfg['sent_folder']}': {e}")
 
     return True
+
+
+def _decodificar_header(valor):
+    if not valor:
+        return ""
+    partes = decode_header(valor)
+    out = []
+    for texto, enc in partes:
+        if isinstance(texto, bytes):
+            out.append(texto.decode(enc or "utf-8", errors="replace"))
+        else:
+            out.append(texto)
+    return "".join(out)
+
+
+def buscar_originales(emails_cliente, limite=15):
+    """Busca en la bandeja de Entrada los últimos mails recibidos de
+    cualquiera de las casillas del cliente, para poder contestarlos dentro
+    del mismo hilo (ver `in_reply_to` en enviar_mail) en vez de mandar un
+    mail nuevo suelto.
+
+    Devuelve una lista de {message_id, asunto, fecha} ordenada del más
+    reciente al más viejo. Lista vacía si no hay credenciales IMAP o no se
+    encuentra nada — no es un error bloqueante, el operador puede optar por
+    no responder dentro de un hilo.
+    """
+    cfg = _config()
+    emails_cliente = [_limpiar(e) for e in emails_cliente if _limpiar(e)]
+    if not (cfg["password"] and cfg["imap_host"] and emails_cliente):
+        return []
+
+    encontrados = {}
+    try:
+        with _solo_ipv4():
+            with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
+                imap.login(cfg["email"], cfg["password"])
+                imap.select("INBOX", readonly=True)
+                for direccion in emails_cliente:
+                    typ, data = imap.search(None, "FROM", f'"{direccion}"')
+                    if typ != "OK" or not data or not data[0]:
+                        continue
+                    for uid in data[0].split()[-limite:]:
+                        if uid in encontrados:
+                            continue
+                        typ, msg_data = imap.fetch(
+                            uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT DATE MESSAGE-ID)])"
+                        )
+                        if typ != "OK" or not msg_data or not msg_data[0]:
+                            continue
+                        headers = email.message_from_bytes(msg_data[0][1])
+                        message_id = (headers.get("Message-ID") or "").strip()
+                        if not message_id:
+                            continue
+                        try:
+                            fecha = parsedate_to_datetime(headers.get("Date"))
+                        except Exception:
+                            fecha = None
+                        encontrados[uid] = {
+                            "message_id": message_id,
+                            "asunto": _decodificar_header(headers.get("Subject")),
+                            "fecha": fecha.isoformat() if fecha else "",
+                            "_sort": fecha.timestamp() if fecha else 0,
+                        }
+    except Exception as e:
+        print(f"[mailer] No se pudo buscar mails originales: {e}")
+        return []
+
+    lista = sorted(encontrados.values(), key=lambda x: x["_sort"], reverse=True)
+    for item in lista:
+        item.pop("_sort", None)
+    return lista[:limite]

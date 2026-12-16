@@ -36,9 +36,19 @@ import base64
 import imaplib
 import contextlib
 import requests
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
+
+_MESES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _fecha_imap(dt):
+    """Formato de fecha que entiende el criterio SINCE de IMAP (RFC 3501),
+    en inglés sí o sí — no depende del locale del sistema."""
+    return f"{dt.day:02d}-{_MESES_EN[dt.month - 1]}-{dt.year}"
 
 
 @contextlib.contextmanager
@@ -231,13 +241,21 @@ def _ordenar_y_limpiar(lista, limite):
     return lista[:limite]
 
 
-def bandeja_reciente(limite=100):
-    """Últimos mails recibidos en Entrada, sin filtrar por remitente — para
-    elegir a cuál responder dentro del mismo hilo (ver `in_reply_to` en
-    enviar_mail). El filtrado por cliente se hace del lado del navegador.
+def bandeja_reciente(dias=7, limite=300):
+    """Mails recibidos en Entrada en los últimos `dias` días, sin filtrar
+    por remitente — para elegir a cuál responder dentro del mismo hilo (ver
+    `in_reply_to` en enviar_mail). El filtrado por cliente se hace del lado
+    del navegador.
+
+    Se acota por fecha (no por cantidad): la idea es que un presupuesto
+    nunca debería tardar más de una semana en contestarse, así que no hace
+    falta mirar más atrás — y así no se pierde un mail real del día si ese
+    día hubo mucho tráfico de mails que no son de clientes (spam, avisos).
     """
+    desde = _fecha_imap(datetime.now() - timedelta(days=dias))
+
     def _buscar(imap):
-        typ, data = imap.search(None, "ALL")
+        typ, data = imap.search(None, "SINCE", desde)
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].split()[-limite:]

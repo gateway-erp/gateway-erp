@@ -373,6 +373,7 @@
       padding: 28px; position: relative;
       max-height: 90vh; overflow-y: auto;
     }
+    #modal-mail .modal { max-width: 640px; }
     .modal-title {
       font-size: 15px; font-weight: 700; margin-bottom: 4px;
     }
@@ -1134,10 +1135,13 @@ function filaMailOriginalHtml(o, i) {
   const sel = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
   const fecha = o.fecha ? new Date(o.fecha) : null;
   const fechaTxt = fecha && !isNaN(fecha) ? fecha.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
-  return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;padding:5px 6px;border-radius:4px;${sel ? 'background:var(--navy-mid)' : ''}">
-    <input type="radio" name="mail-original-radio" ${sel ? 'checked' : ''} onclick="elegirMailOriginal(${i})">
-    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')} <span style="color:var(--text-dim)">— ${(o.remitente || '').replace(/</g,'&lt;')}</span></span>
-    <span style="color:var(--text-dim);flex-shrink:0">${fechaTxt}</span>
+  return `<label style="display:flex;align-items:flex-start;gap:7px;font-size:12px;cursor:pointer;padding:5px 6px;border-radius:4px;${sel ? 'background:var(--navy-mid)' : ''}">
+    <input type="radio" name="mail-original-radio" style="margin-top:3px" ${sel ? 'checked' : ''} onclick="elegirMailOriginal(${i})">
+    <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')}</span>
+      <span style="font-size:11px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.remitente || '').replace(/</g,'&lt;')}</span>
+    </span>
+    <span style="color:var(--text-dim);flex-shrink:0;white-space:nowrap;padding-top:1px">${fechaTxt}</span>
   </label>`;
 }
 

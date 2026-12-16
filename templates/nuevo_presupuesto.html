@@ -209,6 +209,7 @@
            autocomplete="off" style="display:none;margin-bottom:6px">
     <div class="mail-originales" id="mail-originales" style="display:none"></div>
 
+    <div class="modal-field-label">Destinatarios</div>
     <div class="mail-chips" id="mail-chips"></div>
 
     <div class="autocomplete-wrap" id="mail-combo-wrap">
@@ -218,6 +219,12 @@
       </div>
       <div class="autocomplete-list" id="mail-sugerencias"></div>
     </div>
+
+    <div class="modal-field-label" style="margin-top:14px">Asunto</div>
+    <input type="text" id="mail-asunto" class="modal-field-input">
+
+    <div class="modal-field-label" style="margin-top:10px">Mensaje</div>
+    <textarea id="mail-cuerpo" rows="5" class="modal-field-input" style="resize:vertical"></textarea>
 
     <div class="modal-msg-err" id="modal-mail-err"></div>
     <div class="modal-footer">
@@ -582,6 +589,7 @@ let mailClienteNombreActual = '';
 let mailBandejaReciente = [];
 let mailOriginales = [];
 let mailOriginalSeleccionado = null; // {message_id, asunto} | null
+let mailAsuntoDefault = '';
 let _mailBuscarTimeout = null;
 
 function palabrasClaveCliente(nombre) {
@@ -624,9 +632,12 @@ function renderMailOriginales() {
   };
   cont.innerHTML = mailOriginales.map((o, i) => {
     const sel = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
-    return `<div class="autocomplete-item${sel ? ' seleccionado' : ''}" onclick="elegirMailOriginal(${i})">
-      <span class="nombre">${esc(o.asunto || '(sin asunto)')} <span style="color:var(--muted);font-weight:400">— ${esc(o.remitente || '')}</span></span>
-      <span class="etiqueta">${fmt(o.fecha)}</span>
+    return `<div class="autocomplete-item${sel ? ' seleccionado' : ''}" onclick="elegirMailOriginal(${i})" style="align-items:flex-start">
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+        <span class="nombre">${esc(o.asunto || '(sin asunto)')}</span>
+        <span style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.remitente || '')}</span>
+      </div>
+      <span class="etiqueta" style="padding-top:1px">${fmt(o.fecha)}</span>
      </div>`;
   }).join('');
 }
@@ -635,6 +646,13 @@ function elegirMailOriginal(i) {
   const o = mailOriginales[i];
   mailOriginalSeleccionado = (mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id)
     ? null : { message_id: o.message_id, asunto: o.asunto };
+  const asuntoEl = document.getElementById('mail-asunto');
+  if (mailOriginalSeleccionado) {
+    const base = o.asunto || '';
+    asuntoEl.value = /^re:/i.test(base) ? base : `RE: ${base}`;
+  } else {
+    asuntoEl.value = mailAsuntoDefault;
+  }
   renderMailOriginales();
 }
 
@@ -764,6 +782,9 @@ async function abrirEnviarMailPostGeneracion(numero, codigoCliente, clienteNombr
   document.getElementById('modal-mail-sub').textContent = `${numero} — ${clienteNombre}`;
   document.getElementById('mail-input').value = '';
   document.getElementById('mail-originales-buscar').value = '';
+  mailAsuntoDefault = `Presupuesto ${numero} — Gateway`;
+  document.getElementById('mail-asunto').value = mailAsuntoDefault;
+  document.getElementById('mail-cuerpo').value = `Estimados,\n\nAdjuntamos el presupuesto ${numero}.\n\nSaludos,\nGateway`;
   document.getElementById('modal-mail-err').style.display = 'none';
   renderMailChips();
   renderMailOriginales();
@@ -807,6 +828,8 @@ async function confirmarEnvioMail() {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         destinatarios: mailChips,
+        asunto: document.getElementById('mail-asunto').value,
+        cuerpo: document.getElementById('mail-cuerpo').value,
         original_message_id: mailOriginalSeleccionado ? mailOriginalSeleccionado.message_id : null,
         original_subject: mailOriginalSeleccionado ? mailOriginalSeleccionado.asunto : null,
       }),

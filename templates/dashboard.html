@@ -875,6 +875,10 @@
       </div>
       <div id="mail-destinatarios-sueltos" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"></div>
     </div>
+    <div class="form-group" id="mail-originales-group" style="display:none">
+      <label class="form-label">¿Respondés un mail del cliente? <span style="font-weight:400;text-transform:none">(opcional)</span></label>
+      <div id="mail-originales" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;border:1px solid var(--navy-line);border-radius:6px;padding:4px"></div>
+    </div>
     <div class="form-group">
       <label class="form-label">Asunto</label>
       <input class="form-input" type="text" id="mail-asunto">
@@ -1102,6 +1106,45 @@ try {
 } catch(e) { abrirModal('modal-aviso'); }
 
 let mailDestinatariosSueltos = [];
+let mailOriginales = [];
+let mailOriginalSeleccionado = null; // {message_id, asunto} | null
+let mailAsuntoDefault = '';
+
+function filaMailOriginalHtml(o, i) {
+  const sel = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
+  const fecha = o.fecha ? new Date(o.fecha) : null;
+  const fechaTxt = fecha && !isNaN(fecha) ? fecha.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+  return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;padding:5px 6px;border-radius:4px;${sel ? 'background:var(--navy-mid)' : ''}">
+    <input type="radio" name="mail-original-radio" ${sel ? 'checked' : ''} onclick="elegirMailOriginal(${i})">
+    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')}</span>
+    <span style="color:var(--text-dim);flex-shrink:0">${fechaTxt}</span>
+  </label>`;
+}
+
+function renderMailOriginales() {
+  const cont  = document.getElementById('mail-originales');
+  const group = document.getElementById('mail-originales-group');
+  if (!mailOriginales.length) {
+    group.style.display = 'none';
+    return;
+  }
+  group.style.display = '';
+  cont.innerHTML = mailOriginales.map((o, i) => filaMailOriginalHtml(o, i)).join('');
+}
+
+function elegirMailOriginal(i) {
+  const o = mailOriginales[i];
+  const yaEstaba = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
+  mailOriginalSeleccionado = yaEstaba ? null : { message_id: o.message_id, asunto: o.asunto };
+  const asuntoEl = document.getElementById('mail-asunto');
+  if (mailOriginalSeleccionado) {
+    const base = o.asunto || '';
+    asuntoEl.value = /^re:/i.test(base) ? base : `RE: ${base}`;
+  } else {
+    asuntoEl.value = mailAsuntoDefault;
+  }
+  renderMailOriginales();
+}
 
 function filaDestinatarioHtml(email, etiqueta, checked) {
   const label = etiqueta ? `${etiqueta} — ${email}` : email;
@@ -1132,11 +1175,15 @@ function renderDestinatariosSueltos() {
 async function abrirEnviarMail(numero, cliente, codigoCliente) {
   document.getElementById('mail-error').style.display = 'none';
   document.getElementById('modal-mail-sub').textContent = numero + ' — ' + cliente;
-  document.getElementById('mail-asunto').value = `Presupuesto ${numero} — Gateway`;
+  mailAsuntoDefault = `Presupuesto ${numero} — Gateway`;
+  document.getElementById('mail-asunto').value = mailAsuntoDefault;
   document.getElementById('mail-cuerpo').value = `Estimados,\n\nAdjuntamos el presupuesto ${numero}.\n\nSaludos,\nGateway`;
   document.getElementById('btn-mail-ok').dataset.numero = numero;
   mailDestinatariosSueltos = [];
   renderDestinatariosSueltos();
+  mailOriginales = [];
+  mailOriginalSeleccionado = null;
+  renderMailOriginales();
 
   const cont = document.getElementById('mail-destinatarios-guardados');
   cont.innerHTML = '<span style="font-size:12px;color:var(--text-dim)">Buscando mails guardados…</span>';
@@ -1152,6 +1199,13 @@ async function abrirEnviarMail(numero, cliente, codigoCliente) {
   } catch (e) {
     cont.innerHTML = '<span style="font-size:12px;color:var(--text-dim)">No se pudieron cargar los mails guardados.</span>';
   }
+
+  try {
+    const res  = await fetch(`/api/clientes/${encodeURIComponent(codigoCliente)}/mails-originales`);
+    const data = await res.json();
+    mailOriginales = data.originales || [];
+    renderMailOriginales();
+  } catch (e) { /* si falla la búsqueda, se manda como mail nuevo sin hilo */ }
 }
 
 async function enviarMailPresupuesto() {
@@ -1177,6 +1231,8 @@ async function enviarMailPresupuesto() {
         destinatarios,
         asunto: document.getElementById('mail-asunto').value,
         cuerpo: document.getElementById('mail-cuerpo').value,
+        original_message_id: mailOriginalSeleccionado ? mailOriginalSeleccionado.message_id : null,
+        original_subject: mailOriginalSeleccionado ? mailOriginalSeleccionado.asunto : null,
       }),
     });
     const data = await res.json();

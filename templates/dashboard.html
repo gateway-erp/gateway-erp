@@ -877,6 +877,7 @@
     </div>
     <div class="form-group" id="mail-originales-group" style="display:none">
       <label class="form-label">¿Respondés un mail del cliente? <span style="font-weight:400;text-transform:none">(opcional)</span></label>
+      <input class="form-input" type="text" id="mail-originales-buscar" placeholder="Buscar en la bandeja de entrada…" autocomplete="off" style="margin-bottom:6px">
       <div id="mail-originales" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;border:1px solid var(--navy-line);border-radius:6px;padding:4px"></div>
     </div>
     <div class="form-group">
@@ -1106,9 +1107,28 @@ try {
 } catch(e) { abrirModal('modal-aviso'); }
 
 let mailDestinatariosSueltos = [];
+let mailClienteNombreActual = '';
+let mailBandejaReciente = [];
 let mailOriginales = [];
 let mailOriginalSeleccionado = null; // {message_id, asunto} | null
 let mailAsuntoDefault = '';
+let _mailBuscarTimeout = null;
+
+function palabrasClaveCliente(nombre) {
+  const stop = ['argentina','sociedad','anonima','anónima','ltda','srl','s.r.l','s.a','sa'];
+  return (nombre || '').toLowerCase()
+    .split(/[^a-záéíóúñ0-9]+/i)
+    .filter(w => w.length >= 4 && !stop.includes(w));
+}
+
+function filtrarOriginalesPorCliente(lista, nombreCliente) {
+  const palabras = palabrasClaveCliente(nombreCliente);
+  if (!palabras.length) return [];
+  return lista.filter(o => {
+    const texto = `${o.asunto || ''} ${o.remitente || ''}`.toLowerCase();
+    return palabras.some(p => texto.includes(p));
+  });
+}
 
 function filaMailOriginalHtml(o, i) {
   const sel = mailOriginalSeleccionado && mailOriginalSeleccionado.message_id === o.message_id;
@@ -1116,7 +1136,7 @@ function filaMailOriginalHtml(o, i) {
   const fechaTxt = fecha && !isNaN(fecha) ? fecha.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
   return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;padding:5px 6px;border-radius:4px;${sel ? 'background:var(--navy-mid)' : ''}">
     <input type="radio" name="mail-original-radio" ${sel ? 'checked' : ''} onclick="elegirMailOriginal(${i})">
-    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')}</span>
+    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')} <span style="color:var(--text-dim)">— ${(o.remitente || '').replace(/</g,'&lt;')}</span></span>
     <span style="color:var(--text-dim);flex-shrink:0">${fechaTxt}</span>
   </label>`;
 }
@@ -1124,12 +1144,14 @@ function filaMailOriginalHtml(o, i) {
 function renderMailOriginales() {
   const cont  = document.getElementById('mail-originales');
   const group = document.getElementById('mail-originales-group');
-  if (!mailOriginales.length) {
+  if (!mailBandejaReciente.length) {
     group.style.display = 'none';
     return;
   }
   group.style.display = '';
-  cont.innerHTML = mailOriginales.map((o, i) => filaMailOriginalHtml(o, i)).join('');
+  cont.innerHTML = mailOriginales.length
+    ? mailOriginales.map((o, i) => filaMailOriginalHtml(o, i)).join('')
+    : '<span style="font-size:12px;color:var(--text-dim);padding:4px 6px">Sin coincidencias</span>';
 }
 
 function elegirMailOriginal(i) {
@@ -1145,6 +1167,43 @@ function elegirMailOriginal(i) {
   }
   renderMailOriginales();
 }
+
+function aplicarFiltroMailOriginales(q) {
+  q = (q || '').trim().toLowerCase();
+  if (!q) {
+    const filtrados = filtrarOriginalesPorCliente(mailBandejaReciente, mailClienteNombreActual);
+    mailOriginales = filtrados.length ? filtrados : mailBandejaReciente;
+    renderMailOriginales();
+    return;
+  }
+  const enCache = mailBandejaReciente.filter(o =>
+    (o.asunto || '').toLowerCase().includes(q) || (o.remitente || '').toLowerCase().includes(q));
+  if (enCache.length) {
+    mailOriginales = enCache;
+    renderMailOriginales();
+    return;
+  }
+  fetch(`/api/mail/bandeja?q=${encodeURIComponent(q)}`)
+    .then(r => r.json())
+    .then(data => { mailOriginales = data.originales || []; renderMailOriginales(); })
+    .catch(() => { mailOriginales = []; renderMailOriginales(); });
+}
+
+async function cargarMailOriginales() {
+  mailBandejaReciente = [];
+  try {
+    const res  = await fetch('/api/mail/bandeja');
+    const data = await res.json();
+    mailBandejaReciente = data.originales || [];
+  } catch (e) { /* sin bandeja disponible, se manda como mail nuevo sin hilo */ }
+  aplicarFiltroMailOriginales('');
+}
+
+document.getElementById('mail-originales-buscar').addEventListener('input', function() {
+  const valor = this.value;
+  clearTimeout(_mailBuscarTimeout);
+  _mailBuscarTimeout = setTimeout(() => aplicarFiltroMailOriginales(valor), 300);
+});
 
 function filaDestinatarioHtml(email, etiqueta, checked) {
   const label = etiqueta ? `${etiqueta} — ${email}` : email;
@@ -1181,8 +1240,11 @@ async function abrirEnviarMail(numero, cliente, codigoCliente) {
   document.getElementById('btn-mail-ok').dataset.numero = numero;
   mailDestinatariosSueltos = [];
   renderDestinatariosSueltos();
+  mailClienteNombreActual = cliente;
+  mailBandejaReciente = [];
   mailOriginales = [];
   mailOriginalSeleccionado = null;
+  document.getElementById('mail-originales-buscar').value = '';
   renderMailOriginales();
 
   const cont = document.getElementById('mail-destinatarios-guardados');
@@ -1200,12 +1262,7 @@ async function abrirEnviarMail(numero, cliente, codigoCliente) {
     cont.innerHTML = '<span style="font-size:12px;color:var(--text-dim)">No se pudieron cargar los mails guardados.</span>';
   }
 
-  try {
-    const res  = await fetch(`/api/clientes/${encodeURIComponent(codigoCliente)}/mails-originales`);
-    const data = await res.json();
-    mailOriginales = data.originales || [];
-    renderMailOriginales();
-  } catch (e) { /* si falla la búsqueda, se manda como mail nuevo sin hilo */ }
+  cargarMailOriginales();
 }
 
 async function enviarMailPresupuesto() {

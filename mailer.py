@@ -181,59 +181,92 @@ def _decodificar_header(valor):
     return "".join(out)
 
 
-def buscar_originales(emails_cliente, limite=15):
-    """Busca en la bandeja de Entrada los últimos mails recibidos de
-    cualquiera de las casillas del cliente, para poder contestarlos dentro
-    del mismo hilo (ver `in_reply_to` en enviar_mail) en vez de mandar un
-    mail nuevo suelto.
+def _parsear_headers(msg_data):
+    """A partir de la respuesta de un FETCH de headers, arma la lista de
+    {message_id, asunto, remitente, fecha} (con un campo interno _sort)."""
+    resultados = []
+    for parte in msg_data:
+        if not isinstance(parte, tuple):
+            continue
+        headers = email.message_from_bytes(parte[1])
+        message_id = (headers.get("Message-ID") or "").strip()
+        if not message_id:
+            continue
+        try:
+            fecha = parsedate_to_datetime(headers.get("Date"))
+        except Exception:
+            fecha = None
+        resultados.append({
+            "message_id": message_id,
+            "asunto":     _decodificar_header(headers.get("Subject")),
+            "remitente":  _decodificar_header(headers.get("From")),
+            "fecha":      fecha.isoformat() if fecha else "",
+            "_sort":      fecha.timestamp() if fecha else 0,
+        })
+    return resultados
 
-    Devuelve una lista de {message_id, asunto, fecha} ordenada del más
-    reciente al más viejo. Lista vacía si no hay credenciales IMAP o no se
-    encuentra nada — no es un error bloqueante, el operador puede optar por
-    no responder dentro de un hilo.
-    """
+
+def _con_inbox(func):
+    """Abre conexión IMAP, selecciona Entrada de solo lectura y llama a
+    func(imap). Devuelve [] si falta configurar IMAP o algo falla — nunca
+    debe bloquear el envío del mail por esto."""
     cfg = _config()
-    emails_cliente = [_limpiar(e) for e in emails_cliente if _limpiar(e)]
-    if not (cfg["password"] and cfg["imap_host"] and emails_cliente):
+    if not (cfg["password"] and cfg["imap_host"]):
         return []
-
-    encontrados = {}
     try:
         with _solo_ipv4():
             with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
                 imap.login(cfg["email"], cfg["password"])
                 imap.select("INBOX", readonly=True)
-                for direccion in emails_cliente:
-                    typ, data = imap.search(None, "FROM", f'"{direccion}"')
-                    if typ != "OK" or not data or not data[0]:
-                        continue
-                    for uid in data[0].split()[-limite:]:
-                        if uid in encontrados:
-                            continue
-                        typ, msg_data = imap.fetch(
-                            uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT DATE MESSAGE-ID)])"
-                        )
-                        if typ != "OK" or not msg_data or not msg_data[0]:
-                            continue
-                        headers = email.message_from_bytes(msg_data[0][1])
-                        message_id = (headers.get("Message-ID") or "").strip()
-                        if not message_id:
-                            continue
-                        try:
-                            fecha = parsedate_to_datetime(headers.get("Date"))
-                        except Exception:
-                            fecha = None
-                        encontrados[uid] = {
-                            "message_id": message_id,
-                            "asunto": _decodificar_header(headers.get("Subject")),
-                            "fecha": fecha.isoformat() if fecha else "",
-                            "_sort": fecha.timestamp() if fecha else 0,
-                        }
+                return func(imap)
     except Exception as e:
-        print(f"[mailer] No se pudo buscar mails originales: {e}")
+        print(f"[mailer] No se pudo consultar la bandeja de Entrada: {e}")
         return []
 
-    lista = sorted(encontrados.values(), key=lambda x: x["_sort"], reverse=True)
+
+def _ordenar_y_limpiar(lista, limite):
+    lista.sort(key=lambda x: x["_sort"], reverse=True)
     for item in lista:
         item.pop("_sort", None)
     return lista[:limite]
+
+
+def bandeja_reciente(limite=100):
+    """Últimos mails recibidos en Entrada, sin filtrar por remitente — para
+    elegir a cuál responder dentro del mismo hilo (ver `in_reply_to` en
+    enviar_mail). El filtrado por cliente se hace del lado del navegador.
+    """
+    def _buscar(imap):
+        typ, data = imap.search(None, "ALL")
+        if typ != "OK" or not data or not data[0]:
+            return []
+        uids = data[0].split()[-limite:]
+        if not uids:
+            return []
+        typ, msg_data = imap.fetch(
+            b",".join(uids), "(BODY.PEEK[HEADER.FIELDS (SUBJECT DATE MESSAGE-ID FROM)])"
+        )
+        return _parsear_headers(msg_data) if typ == "OK" else []
+    return _ordenar_y_limpiar(_con_inbox(_buscar), limite)
+
+
+def buscar_en_bandeja(query, limite=100):
+    """Busca en TODA la bandeja de Entrada (asunto o remitente) un texto
+    libre — para cuando el mail no es de un cliente reconocible entre los
+    últimos recibidos (ej. casilla random de un cliente chico)."""
+    query = _limpiar(query)
+    if not query:
+        return []
+
+    def _buscar(imap):
+        typ, data = imap.search(None, "OR", "SUBJECT", f'"{query}"', "FROM", f'"{query}"')
+        if typ != "OK" or not data or not data[0]:
+            return []
+        uids = data[0].split()[-limite:]
+        if not uids:
+            return []
+        typ, msg_data = imap.fetch(
+            b",".join(uids), "(BODY.PEEK[HEADER.FIELDS (SUBJECT DATE MESSAGE-ID FROM)])"
+        )
+        return _parsear_headers(msg_data) if typ == "OK" else []
+    return _ordenar_y_limpiar(_con_inbox(_buscar), limite)

@@ -822,11 +822,11 @@ async def agregar_email_cliente_api(codigo: str, request: Request):
     emails = db.agregar_email_cliente(codigo, email, data.get("etiqueta", ""))
     return JSONResponse({"ok": True, "emails": emails})
 
-@app.get("/api/clientes/{codigo}/mails-originales")
-async def mails_originales_cliente(codigo: str):
+@app.get("/api/mail/bandeja")
+async def mail_bandeja(q: str = ""):
     import mailer
-    emails = [e["email"] for e in db.obtener_emails_cliente(codigo)]
-    return JSONResponse({"ok": True, "originales": mailer.buscar_originales(emails)})
+    originales = mailer.buscar_en_bandeja(q) if q.strip() else mailer.bandeja_reciente()
+    return JSONResponse({"ok": True, "originales": originales})
 
 @app.get("/agenda", response_class=HTMLResponse)
 async def agenda_page(request: Request):

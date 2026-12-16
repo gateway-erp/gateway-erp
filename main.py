@@ -297,7 +297,7 @@ async def form(request: Request):
         "validez":           validez.strftime("%Y-%m-%d"),
         "numero":            numero,
         "cliente_nombre":    params.get("cliente_nombre", ""),
-        "moneda_inicial":    params.get("moneda", "USD"),
+        "moneda_inicial":    params.get("moneda", "ARS"),
         "items_precargados": items_precargados,
     })
 

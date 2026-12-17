@@ -181,23 +181,29 @@ def eliminar_presupuesto_drive(nombre_archivo, codigo_cliente, nombre_cliente):
     Presupuestos/Rechazados/ dentro de la carpeta del cliente.
     Devuelve True si encontró y papeleó al menos un archivo.
     """
-    service = _service()
-    clientes_id = _buscar_carpeta(service, "Clientes", DRIVE_ROOT_ID)
+    # El PDF se sube con el OAuth del usuario (ver subir_presupuesto), asi
+    # que lo dueño del archivo es esa cuenta, no el service account - el
+    # service account puede listar/ver pero no tiene permiso para mandarlo
+    # a la papelera (403 insufficientFilePermissions). Para mandarlo a la
+    # papelera hay que usar la misma cuenta que lo subió.
+    service_bot  = _service()
+    service_user = _user_service()
+    clientes_id = _buscar_carpeta(service_bot, "Clientes", DRIVE_ROOT_ID)
     if not clientes_id:
         print("[Drive] eliminar: no encontré la carpeta 'Clientes' en la raíz")
         return False
     nombre_carpeta_cliente = f"C-{int(codigo_cliente):04d} - {nombre_cliente}"
-    cliente_id = _buscar_carpeta(service, nombre_carpeta_cliente, clientes_id)
+    cliente_id = _buscar_carpeta(service_bot, nombre_carpeta_cliente, clientes_id)
     if not cliente_id:
         print(f"[Drive] eliminar: no encontré la carpeta del cliente '{nombre_carpeta_cliente}'")
         return False
-    presup_id = _buscar_carpeta(service, "Presupuestos", cliente_id)
+    presup_id = _buscar_carpeta(service_bot, "Presupuestos", cliente_id)
     if not presup_id:
         print(f"[Drive] eliminar: '{nombre_carpeta_cliente}' no tiene carpeta 'Presupuestos'")
         return False
 
     carpetas = [presup_id]
-    rechazados_id = _buscar_carpeta(service, "Rechazados", presup_id)
+    rechazados_id = _buscar_carpeta(service_bot, "Rechazados", presup_id)
     if rechazados_id:
         carpetas.append(rechazados_id)
 
@@ -205,9 +211,9 @@ def eliminar_presupuesto_drive(nombre_archivo, codigo_cliente, nombre_cliente):
     encontrado = False
     for parent_id in carpetas:
         q = f"name='{nombre_esc}' and '{parent_id}' in parents and trashed=false"
-        archivos = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+        archivos = service_bot.files().list(q=q, fields="files(id)").execute().get("files", [])
         for a in archivos:
-            service.files().update(fileId=a["id"], body={"trashed": True}).execute()
+            service_user.files().update(fileId=a["id"], body={"trashed": True}).execute()
             encontrado = True
     if not encontrado:
         print(f"[Drive] eliminar: no encontré el archivo '{nombre_archivo}' en "

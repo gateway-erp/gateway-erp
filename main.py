@@ -546,12 +546,19 @@ async def eliminar_presupuesto(numero: str):
 
     if ok and row and row.get("archivo") and row.get("codigo_cliente"):
         try:
-            import drive
+            import drive, json as _json
+            datos_json = row.get("datos_json", "")
+            codigo = None
+            if datos_json:
+                codigo = _json.loads(datos_json).get("cliente", {}).get("codigo")
+            if not codigo:
+                cod_str = row.get("codigo_cliente", "").replace("C-", "")
+                codigo = int(cod_str) if cod_str.isdigit() else None
+            nombre = row.get("cliente_nombre", "")
             print(f"[Drive] eliminar {numero}: archivo='{row['archivo']}' "
-                  f"codigo_cliente='{row['codigo_cliente']}' cliente_nombre='{row.get('cliente_nombre','')}'")
-            drive.eliminar_presupuesto_drive(
-                row["archivo"], row["codigo_cliente"], row.get("cliente_nombre", "")
-            )
+                  f"codigo_cliente='{codigo}' cliente_nombre='{nombre}'")
+            if codigo:
+                drive.eliminar_presupuesto_drive(row["archivo"], codigo, nombre)
         except Exception as e:
             import traceback
             # Ya se borró el renglón del historial; que falle la papelera en

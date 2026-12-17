@@ -1138,8 +1138,8 @@ function filaMailOriginalHtml(o, i) {
   return `<label style="display:flex;align-items:flex-start;gap:7px;font-size:12px;cursor:pointer;padding:5px 6px;border-radius:4px;${sel ? 'background:var(--navy-mid)' : ''}">
     <input type="radio" name="mail-original-radio" style="margin-top:3px" ${sel ? 'checked' : ''} onclick="elegirMailOriginal(${i})">
     <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.asunto || '(sin asunto)').replace(/</g,'&lt;')}</span>
-      <span style="font-size:11px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(o.remitente || '').replace(/</g,'&lt;')}</span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${aEsc(o.asunto || '(sin asunto)')}</span>
+      <span style="font-size:11px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${aEsc(o.remitente || '')}</span>
     </span>
     <span style="color:var(--text-dim);flex-shrink:0;white-space:nowrap;padding-top:1px">${fechaTxt}</span>
   </label>`;

@@ -482,7 +482,12 @@ function fmt(n) {
   return n.toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
 }
 function esc(s) {
-  return String(s||'').replace(/'/g,"\\'").replace(/"/g,'&quot;');
+  return String(s||'')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/'/g,"\\'")
+    .replace(/"/g,'&quot;');
 }
 
 // Pre-carga desde matriz de cálculo

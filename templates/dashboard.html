@@ -438,6 +438,7 @@
       background: rgba(239,68,68,.06);
     }
     .kcard.card-vencido .kcard-numero { color: var(--red); }
+    .kcard.vencido-oculto { display: none !important; }
     .dias-badge {
       display: inline-flex; align-items: center; gap: 3px;
       background: rgba(239,68,68,.18); color: #FCA5A5;
@@ -1512,6 +1513,10 @@ function initVencidos() {
 
   // Reordenar DOM
   [...vencActivos, ...normales, ...vencDesc].forEach(c => colBody.appendChild(c));
+
+  // Los "ocultados" se esconden de verdad (no solo se mandan al final)
+  vencActivos.forEach(c => c.classList.remove('vencido-oculto'));
+  vencDesc.forEach(c => c.classList.add('vencido-oculto'));
 
   // Badge
   const totalV = vencActivos.length + vencDesc.length;

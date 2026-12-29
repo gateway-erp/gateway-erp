@@ -343,22 +343,6 @@ async def mail_estado():
     import mailer
     return JSONResponse({"ok": True, "configurado": mailer.configurado()})
 
-@app.get("/debug-mail-select")
-async def debug_mail_select():
-    """Temporal: confirma que la carpeta configurada para la copia de
-    enviados existe y es seleccionable (sacar despues de usarlo)."""
-    import imaplib
-    import mailer
-    cfg = mailer._config()
-    try:
-        with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
-            imap.login(cfg["email"], cfg["password"])
-            typ, data = imap.select(cfg["sent_folder"], readonly=True)
-            return JSONResponse({"ok": True, "carpeta": cfg["sent_folder"], "typ": typ, "data": [d.decode() for d in data]})
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
-
-
 @app.post("/api/presupuesto/{numero}/enviar-mail")
 async def enviar_mail_presupuesto(numero: str, request: Request):
     import json as _json, mailer

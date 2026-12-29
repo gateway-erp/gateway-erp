@@ -80,29 +80,19 @@ def _config():
         "password":    os.environ.get("MAIL_PASSWORD", ""),
         "imap_host":   os.environ.get("MAIL_IMAP_HOST", ""),
         "imap_port":   int(os.environ.get("MAIL_IMAP_PORT", "993")),
-        "sent_folder": os.environ.get("MAIL_SENT_FOLDER", "INBOX.Sent"),
+        # "INBOX.Sent Items" es la carpeta que el servidor marca con el
+        # atributo IMAP especial \Sent (confirmado con /debug-mail-carpetas) -
+        # es la que un cliente como Outlook toma de verdad como "Elementos
+        # enviados". "INBOX.Sent" es otra carpeta distinta, sin esa marca,
+        # que no tiene nada que ver con lo que ve Outlook. Entre comillas
+        # porque el nombre tiene un espacio.
+        "sent_folder": os.environ.get("MAIL_SENT_FOLDER", '"INBOX.Sent Items"'),
     }
 
 
 def configurado():
     c = _config()
     return bool(c["api_token"] and c["email"])
-
-
-def listar_carpetas_imap():
-    """Diagnostico: lista las carpetas IMAP reales del buzon y sus flags
-    (ej. \\Sent), para saber cual es la que un cliente como Outlook toma
-    como "Elementos enviados" de verdad."""
-    cfg = _config()
-    with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
-        imap.login(cfg["email"], cfg["password"])
-        typ, data = imap.list()
-        if typ != "OK":
-            return []
-        out = []
-        for linea in data:
-            out.append(linea.decode(errors="replace"))
-        return out
 
 
 def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre=None,

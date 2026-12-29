@@ -343,14 +343,6 @@ async def mail_estado():
     import mailer
     return JSONResponse({"ok": True, "configurado": mailer.configurado()})
 
-@app.get("/debug-mail-carpetas")
-async def debug_mail_carpetas():
-    """Temporal: lista las carpetas IMAP reales del buzon (sacar despues de usarlo)."""
-    import mailer
-    try:
-        return JSONResponse({"ok": True, "carpetas": mailer.listar_carpetas_imap()})
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 @app.post("/api/presupuesto/{numero}/enviar-mail")
 async def enviar_mail_presupuesto(numero: str, request: Request):

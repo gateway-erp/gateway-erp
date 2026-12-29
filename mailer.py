@@ -89,6 +89,22 @@ def configurado():
     return bool(c["api_token"] and c["email"])
 
 
+def listar_carpetas_imap():
+    """Diagnostico: lista las carpetas IMAP reales del buzon y sus flags
+    (ej. \\Sent), para saber cual es la que un cliente como Outlook toma
+    como "Elementos enviados" de verdad."""
+    cfg = _config()
+    with imaplib.IMAP4_SSL(cfg["imap_host"], cfg["imap_port"]) as imap:
+        imap.login(cfg["email"], cfg["password"])
+        typ, data = imap.list()
+        if typ != "OK":
+            return []
+        out = []
+        for linea in data:
+            out.append(linea.decode(errors="replace"))
+        return out
+
+
 def enviar_mail(destinatarios, asunto, cuerpo, adjunto_path=None, adjunto_nombre=None,
                  in_reply_to=None):
     """Envía un mail vía la API de Postmark y, si puede, deja una copia en
